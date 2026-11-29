@@ -11,6 +11,7 @@ Un atelier de programmation créative. Chaque dossier contient un exercice, expl
 - [5.UrlSearchParameters — Changer les couleurs avec un paramètre d'URL](#lesson-5-urlsearchparameters)
 - [6.BasicFirebaseConnection — Connecter Vite à Firebase et échanger des messages](#lesson-6-basicfirebaseconnection)
 - [7.RemoteControl — Télécommander les animations d'une autre scène avec Firebase](#lesson-7-remotecontrol)
+- [Demo — Six danseurs sous cloche en verre sur une grande plateforme](#lesson-demo)
 
 <a id="lesson-1-threejsbutton"></a>
 
@@ -738,8 +739,8 @@ npm i firebase
 
 | Fichier | Rôle |
 | --- | --- |
-| [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js) | Initialise Firebase Realtime Database et définit `DEFAULT_PATH = "connections"` ainsi que `sendData()` et `listenToData()`. |
-| [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js) | Classe dédiée au pont Firebase : écoute `connections` en temps réel et envoie les commandes de la scène active. |
+| [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js) | Initialise Firebase Realtime Database et fournit `sendData()` et `listenToData()`. |
+| [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js) | Classe dédiée au pont Firebase : écoute `connections` avec `listen()` et envoie l'état d'un bouton avec `send()`. |
 | [src/App.js](7.RemoteControl/src/App.js) | Lit `?color=...` comme identifiant `sceneId`, commente l'action locale des boutons et pilote les animations reçues. |
 | [src/Button3D.js](7.RemoteControl/src/Button3D.js) | Gère les trois boutons 3D en mode `"toggle"`. |
 | [src/FbxAnimation.js](7.RemoteControl/src/FbxAnimation.js) | Charge chaque danseur `.fbx` et met son mouvement en lecture ou en pause avec `setPlaying()`. |
@@ -747,38 +748,47 @@ npm i firebase
 
 ### 3. Isoler le pont réseau dans `src/RemoteControl.js`
 
-Pour garder `App.js` lisible, toute la communication avec Firebase est placée dans une classe séparée : [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js). Elle s'appuie sur [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js), repris de l'exercice 6.
+Pour garder `App.js` lisible, toute la communication avec Firebase est placée dans une classe séparée : [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js). Elle s'appuie sur [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js), repris de l'exercice 6, avec deux méthodes principales : `listen()` pour recevoir et `send()` pour envoyer.
 
 ```js
 export default class RemoteControl {
-  constructor({ id, name = "ecal-mid2", onUpdate }) {
+  constructor(id, name = "ecal-mid2") {
     this.id = id;
     this.name = name;
-    this.path = FirebaseConfig.DEFAULT_PATH; // "connections"
+    this.unsubscribe = null;
+  }
 
-    if (this.id) {
-      FirebaseConfig.sourceUID = this.id;
-    }
-
-    this.unsubscribe = FirebaseConfig.listenToData(this.path, (data) => {
-      onUpdate?.(data ?? {});
+  listen(callback) {
+    this.unsubscribe = FirebaseConfig.listenToData("connections", (data) => {
+      if (!data) {
+        data = {};
+      }
+      callback(data);
     });
   }
 
-  send({ target, active }) {
+  send(target, active) {
     if (!this.id) return;
 
-    return FirebaseConfig.sendData(`${this.path}/${this.id}/${target}`, {
+    let position = "up";
+    if (active) {
+      position = "down";
+    }
+
+    const path = `connections/${this.id}/${target}`;
+
+    FirebaseConfig.sendData(path, {
       date: Date.now(),
       name: this.name,
-      position: active ? "down" : "up",
-      target,
+      position: position,
+      target: target,
     });
   }
 }
 ```
 
-- **Chemin `connections/<id>/<target>` :** chaque bouton écrit dans son propre sous-chemin (par exemple `connections/green/orange` et `connections/green/pink`). Les trois boutons en mode `"toggle"` peuvent ainsi rester enfoncés simultanément jusqu'à ce qu'on reclique dessus, sans s'écraser mutuellement.
+- **`listen(callback)` :** écoute le dossier `"connections"` en temps réel. Si la base est vide (`null`), `data` est remplacé par un objet vide `{}` avant d'appeler `callback(data)`.
+- **Chemin `connections/<id>/<target>` dans `send(target, active)` :** chaque bouton écrit dans son propre sous-chemin (par exemple `connections/green/orange` et `connections/green/pink`). Les trois boutons en mode `"toggle"` peuvent ainsi rester enfoncés simultanément jusqu'à ce qu'on reclique dessus, sans s'écraser mutuellement.
 - **Structure du message :**
   - `date` : horodatage de l'action en millisecondes (`Date.now()`).
   - `name` : nom de l'émetteur (modifiable avec le paramètre optionnel `?name=prenom-nom`, ou `"ecal-mid2"` par défaut).
@@ -800,16 +810,22 @@ this.theme = isValidColor ? themes[color] : defaultTheme;
 
 Dans `createStations()`, chaque station reçoit l'identifiant correspondant à sa couleur (`id: "orange"`, `"pink"` ou `"green"`).
 
+Dans `createRemoteControl()`, `App` crée l'instance `RemoteControl` puis démarre l'écoute avec `listen()` :
+
+```js
+this.remoteControl = new RemoteControl(this.sceneId, this.userName);
+this.remoteControl.listen((connections) => {
+  this.handleRemoteUpdate(connections);
+});
+```
+
 Lors d'un clic dans `handleButtonClick()`, l'animation locale est volontairement commentée pour passer uniquement par Firebase :
 
 ```js
 // Comportement par défaut commenté : l'animation locale n'est plus lancée directement.
 // station.animation.setPlaying(event.detail.active);
 
-this.remoteControl.send({
-  target: station.id,
-  active: event.detail.active,
-});
+this.remoteControl.send(station.id, event.detail.active);
 ```
 
 Chaque bouton fonctionne en mode `"toggle"` indépendant : un premier clic le maintient enfoncé (`active: true`) et un second clic sur ce même bouton le relâche (`active: false`), même si d'autres boutons de la plateforme sont déjà activés.
@@ -852,3 +868,107 @@ Suivons l'exemple complet entre deux fenêtres :
 
 - **Rien ne se passe au clic et un avertissement apparaît dans la console :** vérifiez que l'adresse contient bien `?color=orange`, `?color=pink` ou `?color=green` (sans paramètre, la dalle bleue par défaut n'a pas d'identifiant d'envoi).
 - **Une danse démarre dès l'ouverture de la page :** un autre participant maintient déjà son bouton de votre couleur à `position: "down"` dans `connections` sur la base Firebase partagée.
+
+<a id="lesson-demo"></a>
+## Demo — Six danseurs sous cloche en verre sur une grande plateforme
+
+**Objectif :** étendre la scène connectée de l'exercice 7 à une grande dalle carrée (**9,4 × 9,4 unités**) organisée en grille : les **six danseurs** sous **cloche en verre neutre** (`orange`, `pink`, `green`, `black`, `blue`, `red`) sont regroupés **deux par deux** au centre, tandis que les **six boutons** sont répartis de chaque côté. Les trois animations FBX existantes sont réutilisées deux fois.
+
+![Grille de six stations sur une dalle carrée bleue aux coins arrondis : trois boutons à gauche et trois à droite encadrent six danseurs colorés regroupés deux par deux sous leurs cloches en verre neutre.](docs/images/Demo/apercu.png)
+
+*Les six cloches en verre neutre sont regroupées deux par deux au centre de la dalle carrée aux coins arrondis, encadrées par leurs boutons respectifs sur les deux côtés.*
+
+### 1. Lancer l'exercice
+
+Depuis la racine du dépôt :
+
+```sh
+cd Demo
+npm ci
+npm run dev
+```
+
+Ajoutez `?color=orange`, `?color=pink`, `?color=green`, `?color=black`, `?color=blue` ou `?color=red` à l'adresse affichée par Vite pour identifier la plateforme et télécommander les cinq autres scènes via Firebase.
+
+### 2. Fichiers ajoutés ou modifiés
+
+| Fichier | Rôle |
+| --- | --- |
+| [Demo/src/GlassCase.js](Demo/src/GlassCase.js) | Regroupe la cloche en verre neutre (`LatheGeometry` + `MeshPhysicalMaterial`) et la rainure circulaire d'encastrement (`RingGeometry`). |
+| [Demo/src/App.js](Demo/src/App.js) | Dispose les six stations en grille sur une dalle carrée `9,4 × 9,4` aux coins arrondis (`ExtrudeGeometry`), adapte les thèmes, le cadrage ainsi que les ombres et pose les six cloches. |
+| [Demo/src/FloorTexture.js](Demo/src/FloorTexture.js) | Accepte `repeatX` et `repeatY` (`0.5` sur les UV en unités du monde) pour conserver la finesse du grain. |
+| [Demo/src/RemoteControl.js](Demo/src/RemoteControl.js) | Synchronise l'état des six boutons et animations dans Firebase sous `connections/<id>/<target>`. |
+| [Demo/public/textures/equirectangular/pedestrian_overpass_1k.hdr](Demo/public/textures/equirectangular/pedestrian_overpass_1k.hdr) | Texture panoramique HDR utilisée pour les reflets sur le verre. |
+
+### 3. Organiser les six stations en grille dans `src/App.js`
+
+Dans `createStations()` de [Demo/src/App.js](Demo/src/App.js), les six stations sont réparties sur **trois rangées** (`rowsZ`) et **deux côtés** (`side = -1` à gauche, `side = 1` à droite), avec les cloches regroupées deux par deux au centre (`±1.08`) et les boutons placés vers l'extérieur (`±3.55`) :
+
+```js
+const rowsZ = [-2.75, 0, 2.75];
+const caseX = 1.08;
+const buttonX = 3.55;
+
+const configs = [
+  { id: "orange", color: "#e88b35", side: -1, row: 0, file: "Hip_Hop_Dancing.fbx" },
+  { id: "pink", color: "#f078a8", side: -1, row: 1, file: "Hip_Hop_Dancing2.fbx" },
+  { id: "green", color: "#7ec96a", side: -1, row: 2, file: "Silly_Dancing.fbx" },
+  { id: "black", color: "#14161b", side: 1, row: 0, file: "Hip_Hop_Dancing.fbx" },
+  { id: "blue", color: "#3a86e8", side: 1, row: 1, file: "Hip_Hop_Dancing2.fbx" },
+  { id: "red", color: "#e04848", side: 1, row: 2, file: "Silly_Dancing.fbx" },
+];
+```
+
+Ces trois nouvelles teintes sont également ajoutées à `themes` dans `readUrlParams()` (avec une dalle gris ardoise `#575e6b` pour `?color=black` afin que le bouton noir reste bien lisible).
+
+Pour accueillir cette grille de façon équilibrée :
+
+- `createFloor()` trace un carré aux coins arrondis (`THREE.Shape` avec `absarc`, `cornerRadius = 0.65`) puis l'extrude avec un léger biseau (`ExtrudeGeometry`, `bevel = 0.035`) en alignant sa face supérieure à `y = 0`.
+- `createLights()` élargit la zone d'ombre directionnelle (`±8`, `mapSize = 2048`) pour couvrir les six personnages.
+- `createCamera()` place la caméra en `(12, 13.5, 12)` et `resize()` ajuste le cadrage orthographique (`7.6 / Math.min(aspect, 1)`) pour garder tout le carré visible.
+
+### 4. Créer la cloche et sa rainure dans `src/GlassCase.js`
+
+Pour éviter toute arête entre le tube vertical et le dôme, [Demo/src/GlassCase.js](Demo/src/GlassCase.js) trace un profil continu (segment vertical puis quart de cercle) et le fait tourner à 360° grâce à `THREE.LatheGeometry` :
+
+```js
+const cylinderHeight = Math.max(0, height - radius);
+const points = [];
+
+for (let i = 0; i < cylinderSegments; i++) {
+  const y = (i / cylinderSegments) * cylinderHeight;
+  points.push(new THREE.Vector2(radius, y));
+}
+
+for (let i = 0; i <= domeSegments; i++) {
+  const angle = (i / domeSegments) * (Math.PI / 2);
+  const r = i === domeSegments ? 0 : Math.cos(angle) * radius;
+  const y = cylinderHeight + Math.sin(angle) * radius;
+  points.push(new THREE.Vector2(r, y));
+}
+```
+
+Ce maillage reçoit le `MeshPhysicalMaterial` des bulles en **verre neutre** (`color: "#ffffff"`, `transmission: 1`, `ior: 1.3`, `iridescence: 0.9`, `thickness: 0.18`), associé aux reflets HDR chargés par `createEnvironment()`. À sa base, un anneau `RingGeometry` légèrement assombri à partir de `floorColor` dessine une fine rainure circulaire sur la dalle :
+
+```js
+const grooveColor = new THREE.Color(floorColor).multiplyScalar(0.62);
+this.grooveMaterial = new THREE.MeshStandardMaterial({
+  color: grooveColor,
+  roughness: 1,
+  metalness: 0,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -1,
+});
+this.grooveMesh = new THREE.Mesh(
+  new THREE.RingGeometry(radius - 0.018, radius + 0.018, 64),
+  this.grooveMaterial,
+);
+this.grooveMesh.rotation.x = -Math.PI / 2;
+this.grooveMesh.position.y = 0.002;
+```
+
+- `polygonOffset` évite tout scintillement (*z-fighting*) entre la rainure et la surface de la dalle lors du zoom.
+- Comme la rainure est un objet opaque rendu avant la passe de transparence, sa moitié arrière reste visible à travers la cloche, ce qui donne l'impression que le verre est encastré dans le sol.
+
+**À vérifier :** les six cloches regroupées deux par deux au centre et les trois boutons de chaque côté occupent harmonieusement la dalle carrée `9,4 × 9,4`. Sur `?color=black`, la dalle gris ardoise permet de bien distinguer le bouton noir et son danseur.
