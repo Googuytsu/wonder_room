@@ -8,6 +8,8 @@ Un atelier de programmation créative. Chaque dossier contient un exercice, expl
 - [2.ActivateAnimation — Faire sortir des bulles d'un trou](#lesson-2-activateanimation)
 - [3.MultipleAnimation — Trois boutons, trois trous, trois couleurs](#lesson-3-multipleanimation)
 - [4.Load3dAnimation — Charger et teinter des animations FBX](#lesson-4-load3danimation)
+- [5.UrlSearchParameters — Changer les couleurs avec un paramètre d'URL](#lesson-5-urlsearchparameters)
+- [6.BasicFirebaseConnection — Connecter Vite à Firebase et échanger des messages](#lesson-6-basicfirebaseconnection)
 
 <a id="lesson-1-threejsbutton"></a>
 
@@ -496,3 +498,203 @@ handleButtonClick(event) {
 Dans la boucle `render()`, `updateAnimations()` calcule le temps écoulé (`delta`) et met à jour les trois animations indépendamment.
 
 **À vérifier :** les trois personnages apparaissent devant leurs boutons respectifs, teintés en orange, rose et vert, avec leur ombre douce sur la dalle bleue sans trou. Cliquez sur chaque bouton : il reste enfoncé et lance uniquement la danse de son personnage ; un second clic le met en pause sans interrompre les autres.
+
+<a id="lesson-5-urlsearchparameters"></a>
+## 5.UrlSearchParameters — Changer les couleurs avec un paramètre d'URL
+
+Cet exercice reprend la scène et les trois danseurs de l'exercice 4, puis lit un **paramètre d'URL** nommé `color` dans la barre d'adresse du navigateur (`?color=orange`, `?color=pink` ou `?color=green`). Selon sa valeur, l'application adapte la couleur de la dalle et celle de l'arrière-plan dès le chargement. Sans paramètre ou avec une autre valeur, la scène conserve ses teintes bleues par défaut.
+
+![Trois personnages 3D et leurs boutons colorés posés sur une dalle terracotta orange, sur un fond pêche clair obtenu avec ?color=orange.](docs/images/5.UrlSearchParameters/apercu.png)
+
+*Avec `?color=orange` dans l'adresse, la dalle et le fond adoptent la palette orange tout en laissant ressortir les trois boutons et leurs personnages.*
+
+### Lancer l'exercice
+
+Depuis la racine du dépôt :
+
+```sh
+cd 5.UrlSearchParameters
+npm install
+npm run dev
+```
+
+### Fichiers modifiés
+
+| Fichier | Rôle |
+| --- | --- |
+| [src/App.js](5.UrlSearchParameters/src/App.js) | Lit le paramètre `color` dans l'URL, choisit la palette correspondante et l'applique au fond ainsi qu'à la dalle. |
+| [index.html](5.UrlSearchParameters/index.html) | Point d'entrée HTML de l'exercice. |
+| [package.json](5.UrlSearchParameters/package.json) | Nom du paquet et scripts Vite (`dev`, `build`, `preview`). |
+
+Les classes [src/FbxAnimation.js](5.UrlSearchParameters/src/FbxAnimation.js), [src/Button3D.js](5.UrlSearchParameters/src/Button3D.js) et [src/FloorTexture.js](5.UrlSearchParameters/src/FloorTexture.js) restent identiques à l'exercice 4.
+
+### 1. Lire le paramètre `color` dans l'adresse
+
+Dans une adresse comme `http://localhost:5173/?color=orange`, la partie qui commence par `?` s'appelle la **chaîne de requête** (*query string*). Le navigateur l'expose dans `window.location.search`, et l'objet standard `URLSearchParams` permet d'en extraire facilement une valeur par son nom.
+
+Dans [src/App.js](5.UrlSearchParameters/src/App.js), le `constructor` appelle d'abord `this.readUrlParams()` avant de créer la scène et le sol :
+
+```js
+readUrlParams() {
+  // Lecture du paramètre ?color=... dans l'adresse de la page.
+  const themes = {
+    orange: { background: "#ead1bc", floor: "#c46d3b" },
+    pink: { background: "#e8cad7", floor: "#b85c84" },
+    green: { background: "#c5dbc4", floor: "#568f5b" },
+  };
+  const defaultTheme = { background: "#b6cbd6", floor: "#5b80b5" };
+  const params = new URLSearchParams(window.location.search);
+  const color = params.get("color")?.toLowerCase();
+  this.theme = Object.hasOwn(themes, color) ? themes[color] : defaultTheme;
+}
+```
+
+- `params.get("color")` renvoie le texte associé à `color` (ou `null` s'il est absent). `?.toLowerCase()` accepte aussi les majuscules comme `?color=Orange`.
+- Chaque entrée de `themes` associe un fond pastel clair (`background`) et une teinte de dalle plus soutenue (`floor`), afin que les trois boutons restent bien lisibles.
+- `Object.hasOwn(themes, color)` vérifie que la valeur demandée fait bien partie des trois choix prévus (`orange`, `pink`, `green`) ; sinon, `defaultTheme` garde le bleu d'origine.
+
+### 2. Appliquer la palette au fond et à la plateforme
+
+`createScene()` utilise `this.theme.background` pour la scène Three.js ainsi que pour le fond HTML de la page :
+
+```js
+createScene() {
+  this.scene = new THREE.Scene();
+  this.scene.background = new THREE.Color(this.theme.background);
+  document.documentElement.style.backgroundColor = this.theme.background;
+  document.body.style.backgroundColor = this.theme.background;
+}
+```
+
+Dans `createFloor()`, le matériau de la dalle remplace la couleur fixe par `this.theme.floor`, tout en conservant le grain de `FloorTexture` :
+
+```js
+const material = new THREE.MeshStandardMaterial({
+  color: this.theme.floor,
+  map: this.floorTexture,
+  bumpMap: this.floorTexture,
+  bumpScale: 0.025,
+  roughness: 0.95,
+  metalness: 0,
+});
+```
+
+**À vérifier :** ouvrez l'adresse affichée par Vite, puis ajoutez successivement `?color=orange`, `?color=pink` et `?color=green` à la fin de l'URL et validez avec `Entrée`. La dalle et l'arrière-plan changent tous deux de teinte. Retirez le paramètre ou essayez `?color=test` : la scène retrouve son fond bleu clair et sa dalle bleue.
+
+<a id="lesson-6-basicfirebaseconnection"></a>
+## 6.BasicFirebaseConnection — Connecter Vite à Firebase et échanger des messages
+
+**Objectif :** relier une page web **Vite** à **Firebase Realtime Database** (une base de données partagée en ligne qui synchronise les données instantanément entre tous les navigateurs connectés) afin d'envoyer et d'afficher des messages en temps réel, sans scène 3D.
+
+Chaque onglet ouvert génère un identifiant aléatoire (`UID`), envoie un message au clic sur le bouton `"Envoyer un message aléatoire"` et met à jour la zone de texte dès qu'un participant publie un nouveau message.
+
+![Carte blanche centrée sur un fond bleu clair, avec un bouton orange « Envoyer un message aléatoire » et une zone de texte affichant trois messages reçus en temps réel.](docs/images/6.BasicFirebaseConnection/apercu.png)
+
+*Chaque ligne associe l'heure d'envoi, l'identifiant unique de l'onglet émetteur et son dernier message enregistré dans Firebase.*
+
+### 1. Lancer l'exercice
+
+Depuis la racine du dépôt :
+
+```sh
+cd 6.BasicFirebaseConnection
+npm ci
+npm run dev
+```
+
+Ouvrez l'adresse affichée par Vite dans **deux onglets** différents pour observer la synchronisation en direct.
+
+### 2. Recréer le projet depuis zéro (séquence suggérée)
+
+Si vous repartez d'un dossier vide (hors du dossier existant `6.BasicFirebaseConnection`), créez un projet Vite **Vanilla JavaScript** puis installez la bibliothèque officielle `firebase` :
+
+```sh
+mkdir 6.BasicFirebaseConnection
+cd 6.BasicFirebaseConnection
+npm create vite@latest ./ -- --template vanilla
+npm install
+npm i firebase
+```
+
+La dépendance `firebase` fournit les modules permettant de se connecter au projet en ligne (`firebase/app`) et de lire ou écrire dans la base en temps réel (`firebase/database`).
+
+### 3. Fichiers principaux
+
+| Fichier | Rôle |
+| --- | --- |
+| [index.html](6.BasicFirebaseConnection/index.html) | Structure HTML contenant le conteneur `#controls` et le `<textarea id="zoneMessages">`. |
+| [config/firebaseConfig.js](6.BasicFirebaseConnection/config/firebaseConfig.js) | Initialise la connexion Firebase et regroupe les méthodes `sendData()` et `listenToData()`. |
+| [src/main.js](6.BasicFirebaseConnection/src/main.js) | Charge la feuille de style, démarre `App` et nettoie l'instance lors d'une modification du code. |
+| [src/App.js](6.BasicFirebaseConnection/src/App.js) | Génère l'identifiant `UID`, crée le bouton d'envoi, publie un message aléatoire et écoute les mises à jour. |
+| [src/style.css](6.BasicFirebaseConnection/src/style.css) | Met en page la carte centrale, le bouton orange et la zone de messages. |
+| [package.json](6.BasicFirebaseConnection/package.json) | Déclare `firebase`, `vite` et les scripts `dev`, `build` et `preview`. |
+
+### 4. Isoler la connexion dans `config/firebaseConfig.js`
+
+Plutôt que d'appeler Firebase partout dans l'interface, [config/firebaseConfig.js](6.BasicFirebaseConnection/config/firebaseConfig.js) rassemble la configuration et exporte une instance prête à l'emploi :
+
+```js
+import { initializeApp } from "firebase/app";
+import { getDatabase, ref, set, onValue } from "firebase/database";
+```
+
+- `initializeApp(this.config)` ouvre la connexion avec les identifiants du projet Firebase (notamment `databaseURL`, l'adresse de la base en temps réel).
+- `getDatabase(this.app)` récupère l'accès à la base de données.
+- `sendData(path, data)` cible un chemin précis avec `ref(this.database, path)` (comme un dossier `messages/user...`) et y enregistre l'objet `data` grâce à `set()`.
+- `listenToData(path, callback)` branche `onValue()` sur un chemin : Firebase rappelle automatiquement `callback(snapshot.val())` au chargement initial puis à chaque modification distante. `listenToData` renvoie la fonction de désabonnement fournie par `onValue()`.
+
+### 5. Préparer la zone d'affichage dans `index.html`
+
+Dans [index.html](6.BasicFirebaseConnection/index.html), un `<label>` associé à un `<textarea>` en lecture seule (`readonly`) accueille les messages reçus :
+
+```html
+<main id="app">
+  <h1>Connexion Firebase</h1>
+  <div id="controls"></div>
+  <div class="field">
+    <label for="zoneMessages">Messages reçus en temps réel</label>
+    <textarea
+      id="zoneMessages"
+      name="zoneMessages"
+      rows="10"
+      readonly
+      placeholder="En attente de messages..."
+    ></textarea>
+  </div>
+</main>
+```
+
+### 6. Envoyer et écouter les messages dans `src/App.js`
+
+À l'ouverture de la page, le `constructor` de [src/App.js](6.BasicFirebaseConnection/src/App.js) attribue un **UID** (*Unique Identifier*, identifiant unique) aléatoire à l'onglet courant :
+
+```js
+FirebaseConfig.sourceUID =
+  "user" + Math.random().toString(36).replace(".", "");
+```
+
+1. **Création du bouton (`creerBoutonMessage`) :** JavaScript crée un `<button type="button">` intitulé `"Envoyer un message aléatoire"` et l'insère dans `#controls`. Chaque clic tire une phrase au hasard dans `messagesAleatoires` et appelle `this.envoyerMessage(messageAleatoire)`.
+2. **Écriture dans Firebase (`envoyerMessage`) :** le message et l'heure actuelle (`Date.now()`, exprimée en millisecondes) sont enregistrés sous `messages/${FirebaseConfig.UID}` :
+
+   ```js
+   envoyerMessage(message) {
+     FirebaseConfig.sendData(`messages/${FirebaseConfig.UID}`, {
+       message: message,
+       timestamp: Date.now(),
+     });
+   }
+   ```
+
+   Comme chaque onglet écrit à son propre sous-chemin `UID`, un second clic du même onglet remplace son message précédent sans effacer ceux des autres participants.
+3. **Lecture en temps réel (`ecouterMessages`) :** l'application écoute le dossier parent `"messages"`. Dès qu'une donnée change, elle vide `#zoneMessages` puis parcourt chaque paire `[uid, messageData]` avec `Object.entries(data)` pour afficher l'heure, l'identifiant et le texte reçu.
+4. **Nettoyage (`dispose`) :** lorsque Vite recharge le module après une modification du code, `dispose()` coupe l'écouteur Firebase (`this.unsubscribe?.()`) et retire l'ancien bouton pour éviter les doublons.
+
+**À vérifier :**
+- Ouvrez la console du navigateur : `"Application initialisée"` puis `"Données reçues:"` s'affichent dès la connexion.
+- Cliquez sur `"Envoyer un message aléatoire"` : une ligne `[heure] user...: ...` apparaît dans la zone de texte. En recliquant dans le même onglet, la ligne de cet utilisateur se met à jour.
+- Ouvrez l'adresse locale dans un deuxième onglet et cliquez à nouveau : un second `user...` s'ajoute instantanément dans les deux fenêtres.
+
+### En cas de problème
+
+- **Aucun message ne s'affiche après un clic :** ouvrez la console du navigateur pour vérifier votre connexion Internet et contrôler que les règles de sécurité de Firebase Realtime Database autorisent encore la lecture et l'écriture sur `messages`.
+- **`databaseURL` manquant ou invalide :** assurez-vous que [config/firebaseConfig.js](6.BasicFirebaseConnection/config/firebaseConfig.js) contient bien l'adresse complète de la Realtime Database (`https://...firebasedatabase.app`).
