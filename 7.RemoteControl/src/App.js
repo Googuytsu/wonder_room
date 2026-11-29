@@ -31,14 +31,20 @@ export default class App {
       pink: { background: "#e8cad7", floor: "#b85c84" },
       green: { background: "#c5dbc4", floor: "#568f5b" },
     };
-    const defaultTheme = { background: "#b6cbd6", floor: "#5b80b5" };
     const params = new URLSearchParams(window.location.search);
-    const color = params.get("color")?.toLowerCase();
-    const isValidColor = Object.hasOwn(themes, color);
+    let color = params.get("color")?.toLowerCase();
 
-    this.sceneId = isValidColor ? color : null;
+    // Si aucune couleur valide n'est présente dans l'URL, on en ajoute une automatiquement.
+    if (!Object.hasOwn(themes, color)) {
+      const colors = Object.keys(themes);
+      color = colors[Math.floor(Math.random() * colors.length)];
+      params.set("color", color);
+      window.history.replaceState(null, "", `?${params.toString()}`);
+    }
+
+    this.sceneId = color;
     this.userName = params.get("name") || "ecal-mid2";
-    this.theme = isValidColor ? themes[color] : defaultTheme;
+    this.theme = themes[color];
   }
 
   createScene() {
