@@ -1,21 +1,20 @@
-# ECAL MID2 Workshop 2027
-
-Un atelier de programmation créative. Chaque dossier contient un exercice, expliqué ici étape par étape.
+# Wonder Room
 
 ## Sommaire
 
 - [1.ThreeJSButton — Créer un bouton interactif en 3D](#lesson-1-threejsbutton)
-- [2.ActivateAnimation — Faire sortir des bulles d'un trou](#lesson-2-activateanimation)
-- [3.MultipleAnimation — Trois boutons, trois trous, trois couleurs](#lesson-3-multipleanimation)
+- [2.ActivateAnimation — Faire sortir des bulles d'un source](#lesson-2-activateanimation)
+- [3.MultipleAnimation — Trois boutons, trois sources, trois couleurs](#lesson-3-multipleanimation)
 - [4.Load3dAnimation — Charger et teinter des animations FBX](#lesson-4-load3danimation)
 - [5.UrlSearchParameters — Changer les couleurs avec un paramètre d'URL](#lesson-5-urlsearchparameters)
 - [6.BasicFirebaseConnection — Connecter Vite à Firebase et échanger des messages](#lesson-6-basicfirebaseconnection)
 - [7.RemoteControl — Télécommander les animations d'une autre scène avec Firebase](#lesson-7-remotecontrol)
 - [Demo — Six danseurs sous cloche en verre sur une grande plateforme](#lesson-demo)
+- [Home — Tableau de bord visuel sans texte pour ouvrir tous les exemples](#lesson-home)
 
 <a id="lesson-1-threejsbutton"></a>
 
-## 1.ThreeJSButton — Créer un bouton interactif en 3D
+## 1. Créer un bouton interactif en 3D
 
 **Objectif :** créer un bouton orange sur un sol bleu texturé, puis détecter son survol et son clic.
 
@@ -23,9 +22,9 @@ La vue est fixe et inclinée. La molette ou un pincement à deux doigts permet d
 
 ![Bouton carré orange au centre d'une dalle bleue texturée, sur un fond bleu clair.](docs/images/1.ThreeJSButton/apercu.png)
 
-*Le bouton possède des coins légèrement arrondis. Il occupe un tiers du côté du sol et possède la même épaisseur.*
+_Le bouton possède des coins légèrement arrondis. Il occupe un tiers du côté du sol et possède la même épaisseur._
 
-### 1. Lancer l'exercice
+### 1. Lancer la demo
 
 Installez [Node.js](https://nodejs.org/) en version 22.12 ou plus récente. Il inclut **npm**, l'outil qui installe les bibliothèques du projet.
 
@@ -37,7 +36,7 @@ npm ci
 npm run dev
 ```
 
-- `cd` ouvre le dossier de l'exercice.
+- `cd` ouvre le dossier de la demo.
 - `npm ci` installe les dépendances aux versions enregistrées dans le projet.
 - `npm run dev` lance **Vite**, l'outil qui permet de voir la page dans le navigateur pendant le travail.
 
@@ -47,7 +46,7 @@ Ouvrez l'adresse affichée après `Local` dans le terminal. Gardez le terminal o
 
 ### 2. Comprendre la création du projet
 
-Cette étape explique comment le dossier a été créé. Si vous utilisez l'exercice existant, passez directement à l'étape 3.
+Cette étape explique comment le dossier a été créé. Si vous utilisez la demo existant, passez directement à l'étape 3.
 
 Pour le recréer, partez d'un autre dossier de travail ne contenant pas déjà `1.ThreeJSButton` :
 
@@ -61,18 +60,18 @@ npm create vite@9.4.0
 
 Choisissez les options suivantes dans le terminal :
 
-| Question | Réponse |
-| --- | --- |
-| Project name | `./` (le dossier actuel) |
-| Package name | `1-threejsbutton` |
-| Select a framework | Vanilla |
-| Select a variant | JavaScript |
-| Add Vite DevTools? | No |
-| Install with npm and start now? | Yes |
+| Question                        | Réponse                  |
+| ------------------------------- | ------------------------ |
+| Project name                    | `./` (le dossier actuel) |
+| Package name                    | `1-threejsbutton`        |
+| Select a framework              | Vanilla                  |
+| Select a variant                | JavaScript               |
+| Add Vite DevTools?              | No                       |
+| Install with npm and start now? | Yes                      |
 
 **Vanilla** signifie que l'on utilise directement JavaScript. Le générateur crée les fichiers, installe les dépendances et démarre le serveur.
 
-Arrêtez le serveur avec `Ctrl+C`, puis installez Three.js dans le dossier de l'exercice :
+Arrêtez le serveur avec `Ctrl+C`, puis installez Three.js dans le dossier de la demo :
 
 ```sh
 npm i three
@@ -82,16 +81,16 @@ npm i three
 
 ### 3. Repérer les fichiers utiles
 
-| Fichier ou dossier | Rôle |
-| --- | --- |
-| [index.html](1.ThreeJSButton/index.html) | Point de départ de la page. |
-| [src/main.js](1.ThreeJSButton/src/main.js) | Charge le style et démarre `App`. |
-| [src/App.js](1.ThreeJSButton/src/App.js) | Crée le sol, la caméra, les lumières et le zoom. |
-| [src/FloorTexture.js](1.ThreeJSButton/src/FloorTexture.js) | Dessine le grain et prépare la texture du sol. |
-| [src/Button3D.js](1.ThreeJSButton/src/Button3D.js) | Crée le bouton, détecte le survol et émet l'événement de clic. |
-| [src/style.css](1.ThreeJSButton/src/style.css) | Permet à la scène d'occuper toute la fenêtre. |
-| [package.json](1.ThreeJSButton/package.json) | Liste les dépendances et les commandes du projet. |
-| `package-lock.json` | Enregistre les versions des dépendances à installer. |
+| Fichier ou dossier                                         | Rôle                                                           |
+| ---------------------------------------------------------- | -------------------------------------------------------------- |
+| [index.html](1.ThreeJSButton/index.html)                   | Point de départ de la page.                                    |
+| [src/main.js](1.ThreeJSButton/src/main.js)                 | Charge le style et démarre `App`.                              |
+| [src/App.js](1.ThreeJSButton/src/App.js)                   | Crée le sol, la caméra, les lumières et le zoom.               |
+| [src/FloorTexture.js](1.ThreeJSButton/src/FloorTexture.js) | Dessine le grain et prépare la texture du sol.                 |
+| [src/Button3D.js](1.ThreeJSButton/src/Button3D.js)         | Crée le bouton, détecte le survol et émet l'événement de clic. |
+| [src/style.css](1.ThreeJSButton/src/style.css)             | Permet à la scène d'occuper toute la fenêtre.                  |
+| [package.json](1.ThreeJSButton/package.json)               | Liste les dépendances et les commandes du projet.              |
+| `package-lock.json`                                        | Enregistre les versions des dépendances à installer.           |
 
 ### 4. Démarrer la scène
 
@@ -149,19 +148,21 @@ La classe `Button3D` regroupe les comportements du bouton :
 
 Dans `App.js`, choisissez le comportement avec l'option `mode` de `new Button3D(...)` :
 
-| Valeur de `mode` | Comportement |
-| --- | --- |
+| Valeur de `mode`           | Comportement                                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `"momentary"` (par défaut) | Le bouton s'enfonce pendant l'appui, puis remonte au relâchement. Même un clic rapide produit une courte pression visible. |
-| `"toggle"` | Le premier clic maintient le bouton enfoncé. Le clic suivant le fait remonter. |
+| `"toggle"`                 | Le premier clic maintient le bouton enfoncé. Le clic suivant le fait remonter.                                             |
 
 Le bouton descend de 60 % de sa hauteur, en gardant une partie visible au-dessus du sol. Relâcher hors du bouton ou sortir le pointeur du canvas annule l'appui sans déclencher d'action.
 
 Le bouton annonce le clic avec un **événement personnalisé**, un message que l'application peut écouter :
 
 ```js
-this.dispatchEvent(new CustomEvent("button-click", {
-  detail: { button: this, mode: this.mode, active: this.active },
-}));
+this.dispatchEvent(
+  new CustomEvent("button-click", {
+    detail: { button: this, mode: this.mode, active: this.active },
+  }),
+);
 ```
 
 Dans `App.js`, `setupEvents()` écoute ce message et appelle `handleButtonClick()` :
@@ -174,13 +175,9 @@ handleButtonClick(event) {
 
 `detail.button` désigne le bouton cliqué et `detail.mode` son comportement. En mode `"toggle"`, `detail.active` vaut `true` quand le bouton reste enfoncé et `false` quand il remonte. En mode `"momentary"`, il reste `false` : l'appui est temporaire. `App` écrit simplement ces informations dans la console.
 
-**À vérifier :** ouvrez la console des outils de développement du navigateur. Survolez le bouton, quittez-le, puis cliquez dessus. La teinte revient à son état initial hors du bouton, et chaque clic affiche un seul message. Un clic sur le sol ne fait rien.
-
-Essayez ensuite `mode: "toggle"` dans `App.js` : cliquez une fois et éloignez le pointeur. Le bouton reste enfoncé. Un second clic le fait remonter.
-
 ![Gros plan du bouton orange arrondi, maintenu enfoncé en mode toggle.](docs/images/1.ThreeJSButton/toggle-actif.png)
 
-*En mode `"toggle"`, le bouton reste abaissé même lorsque le pointeur s'éloigne.*
+_En mode `"toggle"`, le bouton reste abaissé même lorsque le pointeur s'éloigne._
 
 ### 7. Activer le zoom et garder la vue fixe
 
@@ -197,37 +194,17 @@ this.controls.maxZoom = 3;
 
 Le zoom est limité pour éviter de trop éloigner ou rapprocher la vue. La caméra garde toujours le même angle.
 
-`startAnimation()` lance la boucle qui appelle `render()` pour dessiner chaque image. `setupEvents()` écoute les changements de taille de la fenêtre et appelle `resize()` pour adapter le cadrage. Enfin, `dispose()` arrête l'animation et libère les ressources lorsque Vite remplace l'application pendant une modification du code.
-
-**À vérifier :** zoomez, essayez de faire tourner la vue, puis réduisez la largeur de la fenêtre. Le sol doit garder ses proportions.
-
-### 8. Préparer une version à partager
-
-Depuis le dossier `1.ThreeJSButton` :
-
-```sh
-npm run build
-npm run preview
-```
-
-La première commande crée le dossier `dist`, qui contient les fichiers prêts à être publiés. La seconde permet de vérifier cette version dans le navigateur, à l'adresse indiquée dans le terminal. Elle ne publie pas le site en ligne.
-
-### En cas de problème
-
-- **Le terminal ne trouve pas `package.json` :** vérifiez que vous êtes dans `1.ThreeJSButton`.
-- **Le port 5173 est occupé :** utilisez l'adresse réellement affichée par Vite, qui peut choisir un autre port.
-- **La page ne fonctionne pas en ouvrant `index.html` directement :** lancez `npm run dev` et utilisez son adresse.
-
 <a id="lesson-2-activateanimation"></a>
-## 2.ActivateAnimation — Faire sortir des bulles d'un trou
 
-Cet exercice reprend la scène du premier : même sol, même bouton, même logique dans `Button3D.js`. Quatre nouveautés : le bouton est **deux fois plus petit** et replié **près du bord arrière**, la plateforme est **vraiment traversée par un trou** au centre, et chaque clic fait sortir des **bulles de savon** qui reflètent l'environnement grâce à une **image d'éclairage HDR**.
+## 2. Animation de bulles
 
-![Bulles transparentes s'élevant du trou au centre de la plateforme, bouton orange près du bord.](docs/images/2.ActivateAnimation/apercu.png)
+Cet exemple reprend la scène du premier : même sol, même bouton, même logique dans `Button3D.js`. Quatre nouveautés : le bouton est **deux fois plus petit** et déplacé **près du bord arrière**, la plateforme est **percée** au centre, et chaque clic fait sortir des **bulles** .
 
-*En mode `"toggle"`, le bouton reste enfoncé et les bulles montent en continu depuis le trou.*
+![Bulles transparentes s'élevant du source au centre de la plateforme, bouton orange près du bord.](docs/images/2.ActivateAnimation/apercu.png)
 
-### Lancer l'exercice
+_En mode `"toggle"`, le bouton reste enfoncé et les bulles montent en continu depuis le source._
+
+### Lancer la demo
 
 Depuis la racine du dépôt :
 
@@ -249,25 +226,30 @@ this.button = new Button3D({
 this.button.mesh.position.z = -width / 2 + 0.4 + width / 6 / 2;
 ```
 
-- `size: width / 6` : le bouton mesure un sixième du sol (**1 × 1 unité**), soit la moitié de celui de l'exercice 1.
+- `size: width / 6` : le bouton mesure un sixième du sol (**1 × 1 unité**), soit la moitié de celui de la demo 1.
 - `position.z` : `Button3D` centre son bouton à l'origine par défaut. Cette ligne le décale vers le bord arrière (les `z` négatifs, à l'opposé de la caméra), en ajoutant un retrait de `0.4` puis une demi-largeur pour que le bouton repose entièrement sur la dalle.
 
-### 2. Creuser un vrai trou
+### 2. Creuser un vrai source
 
-Au lieu de simuler l'ouverture par un disque sombre, `createFloor()` dessine la dalle comme un **carré troué** puis l'extrude pour lui donner son épaisseur :
+Au lieu de simuler l'ouverture par un disque sombre, `createFloor()` dessine la dalle comme un **carré sourceé** puis l'extrude pour lui donner son épaisseur :
 
 ```js
 const shape = new THREE.Shape()
-  .moveTo(-half, -half).lineTo(half, -half)
-  .lineTo(half, half).lineTo(-half, half);
+  .moveTo(-half, -half)
+  .lineTo(half, -half)
+  .lineTo(half, half)
+  .lineTo(-half, half);
 const holePath = new THREE.Path();
 holePath.absarc(0, 0, 0.5, 0, Math.PI * 2, true);
 shape.holes.push(holePath);
-const geometry = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+const geometry = new THREE.ExtrudeGeometry(shape, {
+  depth: thickness,
+  bevelEnabled: false,
+});
 ```
 
 - `THREE.Shape` décrit le contour du sol ; `shape.holes` reçoit un cercle (`Path` tracé par `absarc`) qui devient une ouverture traversante.
-- `ExtrudeGeometry` transforme ce dessin 2D en dalle de `0.24` unité d'épaisseur, avec le même matériau bleu que l'exercice 1 : les tranches gardent donc le même rendu.
+- `ExtrudeGeometry` transforme ce dessin 2D en dalle de `0.24` unité d'épaisseur, avec le même matériau bleu que la demo 1 : les tranches gardent donc le même rendu.
 - `createHole()` ajoute ensuite un cylindre bleu très foncé à l'intérieur : il suggère la profondeur du puits d'où sortent les bulles.
 
 ### 3. Éclairer avec une image HDR
@@ -279,20 +261,20 @@ texture.mapping = THREE.EquirectangularReflectionMapping;
 Bubble.environment = texture;
 ```
 
-Cette image panoramique sert de reflet aux bulles uniquement (le champ statique `environment` est partagé par toutes les instances de la classe). On ne la met pas dans `scene.environment` : elle éclairerait aussi le sol et changerait les couleurs de l'exercice 1.
+Cette image panoramique sert de reflet aux bulles uniquement (le champ statique `environment` est partagé par toutes les instances de la classe). On ne la met pas dans `scene.environment` : elle éclairerait aussi le sol et changerait les couleurs de la demo 1.
 
 ### 4. La classe `Bubble`
 
-Le fichier `src/Bubble.js` décrit une bulle de savon :
+Le fichier `src/Bubble.js` décrit une bulle transparente:
 
 - Une sphère (`SphereGeometry`) avec un `MeshPhysicalMaterial` teinté d'orange clair (`#ffce9e`), pour rappeler le bouton qui les produit :
   - `transmission: 1` et `ior: 1.3` : la lumière traverse la surface comme du verre ou du savon ;
   - `iridescence: 0.9` : fine couche irisée, typique des bulles de savon ;
   - `envMapIntensity` règle la force des reflets de l'image HDR.
 - Chaque bulle tire au hasard sa taille (`radius`), sa vitesse de montée (`speed`) et sa durée de vie (`lifetime`).
-- La bulle naît **dans le trou** (`position.y = -0.15`, sous la surface) et monte à travers l'ouverture.
+- La bulle naît **dans le source** (`position.y = -0.15`, sous la surface) et monte à travers l'ouverture.
 - `update(delta)` l'anime à chaque image : elle monte à vitesse variable, oscille sur `x` et `z` avec des `sin`/`cos` décalés plus une légère dérive, et grossit jusqu'à sa taille normale.
-- À la fin de sa `lifetime`, `done` passe à `true` : la bulle **éclate d'un coup** au lieu de s'effacer progressivement.
+- À la fin de sa `lifetime`, `done` passe à `true` : la bulle **éclate** et disparaît.
 - `dispose()` retire son mesh et libère sa géométrie et son matériau.
 
 ### 5. Relier le clic aux bulles
@@ -313,18 +295,17 @@ handleButtonClick(event) {
 - En mode `"toggle"` (le mode choisi ici), `event.detail.active` vaut `true` tant que le bouton reste enfoncé : `bubbleStream` active alors un flux continu.
 - `updateBubbles()` est appelé à chaque image dans `render()`. Tant que `bubbleStream` vaut `true`, il crée une bulle toutes les 400 ms, anime toutes les bulles et supprime celles dont `done` vaut `true`.
 
-**À vérifier :** cliquez sur le bouton : il reste enfoncé et des bulles translucides sortent du trou en continu. Un second clic le relâche : la production s'arrête et les bulles restantes finissent leur ascension. Essayez ensuite `mode: "momentary"` dans `createButton()` : chaque clic ne produit qu'une seule bulle.
-
 <a id="lesson-3-multipleanimation"></a>
-## 3.MultipleAnimation — Trois boutons, trois trous, trois couleurs
 
-Même principe que l'exercice 2, répété trois fois : trois boutons colorés (orange, rose, vert) alignés au bord arrière, trois trous dans la plateforme, et chaque bouton produit des bulles **de sa couleur** dans **son trou**. La scène gagne aussi de légères ombres portées.
+## 3. Trois boutons, trois animations, trois couleurs
 
-![Trois boutons colorés produisant chacun des bulles de leur couleur au-dessus de leur trou.](docs/images/3.MultipleAnimation/apercu.png)
+Même principe que la demo 2, répété trois fois : trois boutons colorés (orange, rose, vert) alignés au bord arrière, trois sources dans la plateforme, et chaque bouton produit des bulles **de sa couleur** depuis **son origine**.
 
-*Chaque station associe un bouton, un trou et une couleur de bulles.*
+![Trois boutons colorés produisant chacun des bulles de leur couleur au-dessus de leur source.](docs/images/3.MultipleAnimation/apercu.png)
 
-### Lancer l'exercice
+_Chaque station associe un bouton, une source et une couleur de bulles._
+
+### Lancer la demo
 
 Depuis la racine du dépôt :
 
@@ -336,7 +317,7 @@ npm run dev
 
 ### 1. Décrire les trois stations
 
-`createStations()` dans `App.js` décrit chaque couple bouton-trou en une seule liste :
+`createStations()` dans `App.js` décrit chaque couple bouton-source en une seule liste :
 
 ```js
 const configs = [
@@ -346,16 +327,16 @@ const configs = [
 ];
 ```
 
-Chaque station reçoit une couleur, une position de trou (`x`, `z = 0.5`), un `stream` pour le flux continu et un `lastSpawn` pour son rythme. Aligner le trou et le bouton sur le même `x` rend l'association visible.
+Chaque station reçoit une couleur, une position de source (`x`, `z = 0.5`), un `stream` pour le flux continu et un `lastSpawn` pour son rythme. Aligner le source et le bouton sur le même `x` rend l'association visible.
 
 ### 2. Paramétrer les objets par leur couleur
 
 Deux classes acceptent maintenant une couleur :
 
 - `Button3D` prend l'option `color` et calcule seul sa teinte de survol (`offsetHSL`).
-- `Bubble` prend `{ x, z, color }` : elle naît dans son trou et sa couleur est éclaircie vers le blanc (`lerp`) pour garder un aspect savonneux.
+- `Bubble` prend `{ x, z, color }` : elle naît dans sa source et sa couleur est éclaircie vers le blanc (`lerp`) pour garder un aspect savonneux.
 
-### 3. Trois trous dans la dalle
+### 3. Trois sources dans la dalle
 
 `createFloor()` ajoute un cercle à `shape.holes` **pour chaque station** — l'extrusion traverse alors la dalle trois fois. `createHoles()` pose un cylindre bleu foncé dans chaque ouverture ; tous partagent la même géométrie et le même matériau, plus économes en mémoire.
 
@@ -371,22 +352,17 @@ this.spawnBubble(station);
 
 `updateBubbles()` produit une bulle toutes les 400 ms **par station active**, au bon `x` et à la bonne couleur. Les trois flux sont donc indépendants.
 
-### 5. Ajouter des ombres douces
-
-- `renderer.shadowMap.enabled = true` et `sunlight.castShadow = true` : la lumière directionnelle projette des ombres douces (`shadow.intensity = 0.45`), reçues sur la plateforme et les boutons (`receiveShadow`). Les bulles, transparentes, ne projettent pas d'ombre.
-
-**À vérifier :** cliquez sur chaque bouton : seul son trou produit des bulles, teintées de sa couleur. Les trois flux peuvent fonctionner en même temps et s'arrêter indépendamment.
-
 <a id="lesson-4-load3danimation"></a>
-## 4.Load3dAnimation — Charger et teinter des animations FBX
 
-Cet exercice reprend la plateforme bleue, les ombres douces et les trois boutons colorés de l'exercice 3, mais **supprime les trous et les bulles**. Devant chaque bouton, on charge une animation 3D différente au format **FBX** (un fichier qui regroupe le modèle articulé et son mouvement), rangée dans `public/fbx/`, et on la teinte à la couleur de son bouton. Le chargement et la lecture sont isolés dans une classe dédiée : `FbxAnimation`.
+## 4. Animations FBX
+
+Cet exemple reprend la plateforme bleue, les ombres douces et les trois boutons colorés de la demo 3, mais **supprime les sources et les bulles**. Devant chaque bouton, on charge une animation 3D différente au format **FBX** (un fichier qui regroupe le modèle articulé et son mouvement), rangée dans `public/fbx/`, et on la teinte à la couleur de son bouton. Le chargement et la lecture sont isolés dans une classe dédiée : `FbxAnimation`.
 
 ![Trois personnages 3D teintés en orange, rose et vert dansant chacun devant leur bouton enfoncé sur la dalle bleue pleine.](docs/images/4.Load3dAnimation/apercu.png)
 
-*Chaque bouton en mode `"toggle"` lance ou met en pause la danse du personnage de sa couleur.*
+_Chaque bouton en mode `"toggle"` lance ou met en pause la danse du personnage de sa couleur._
 
-### Lancer l'exercice
+### Lancer la demo
 
 Depuis la racine du dépôt :
 
@@ -398,17 +374,17 @@ npm run dev
 
 ### Fichiers principaux
 
-| Fichier ou dossier | Rôle |
-| --- | --- |
-| [src/App.js](4.Load3dAnimation/src/App.js) | Crée la dalle pleine, les trois stations bouton-personnage, les ombres et relie chaque clic à son animation. |
-| [src/FbxAnimation.js](4.Load3dAnimation/src/FbxAnimation.js) | Charge un fichier `.fbx`, règle son échelle, sa couleur et ses ombres, puis pilote son animation. |
-| [src/Button3D.js](4.Load3dAnimation/src/Button3D.js) | Crée chaque bouton en mode `"toggle"` et émet `"button-click"`. |
-| [src/FloorTexture.js](4.Load3dAnimation/src/FloorTexture.js) | Génère le grain de la dalle bleue. |
-| [public/fbx/](4.Load3dAnimation/public/fbx) | Contient les trois animations FBX (`Hip_Hop_Dancing.fbx`, `Hip_Hop_Dancing2.fbx`, `Silly_Dancing.fbx`). |
+| Fichier ou dossier                                           | Rôle                                                                                                         |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| [src/App.js](4.Load3dAnimation/src/App.js)                   | Crée la dalle pleine, les trois stations bouton-personnage, les ombres et relie chaque clic à son animation. |
+| [src/FbxAnimation.js](4.Load3dAnimation/src/FbxAnimation.js) | Charge un fichier `.fbx`, règle son échelle, sa couleur et ses ombres, puis pilote son animation.            |
+| [src/Button3D.js](4.Load3dAnimation/src/Button3D.js)         | Crée chaque bouton en mode `"toggle"` et émet `"button-click"`.                                              |
+| [src/FloorTexture.js](4.Load3dAnimation/src/FloorTexture.js) | Génère le grain de la dalle bleue.                                                                           |
+| [public/fbx/](4.Load3dAnimation/public/fbx)                  | Contient les trois animations FBX (`Hip_Hop_Dancing.fbx`, `Hip_Hop_Dancing2.fbx`, `Silly_Dancing.fbx`).      |
 
-### 1. Revenir à une dalle pleine
+### 1. Revenir à une plateforme pleine
 
-Comme il n'y a plus de puits ni de bulles, on retire `Bubble.js`, `RGBELoader` et le découpage `ExtrudeGeometry`. Dans `createFloor()` de [src/App.js](4.Load3dAnimation/src/App.js), la plateforme redevient un simple pavé `BoxGeometry` comme dans l'exercice 1, tout en conservant la réception des ombres :
+Comme il n'y a plus de puits ni de bulles, on retire `Bubble.js`, `RGBELoader` et le découpage `ExtrudeGeometry`. Dans `createFloor()` de [src/App.js](4.Load3dAnimation/src/App.js), la plateforme redevient un simple pavé `BoxGeometry` comme dans la demo 1, tout en conservant la réception des ombres :
 
 ```js
 const geometry = new THREE.BoxGeometry(size, thickness, size);
@@ -486,7 +462,7 @@ for (const station of this.stations) {
 }
 ```
 
-Au clic, `handleButtonClick()` retrouve la station correspondante et transmet l'état `active` (`true` ou `false`) du bouton :
+Au clic, `handleButtonClick()` resourceve la station correspondante et transmet l'état `active` (`true` ou `false`) du bouton :
 
 ```js
 handleButtonClick(event) {
@@ -499,18 +475,17 @@ handleButtonClick(event) {
 
 Dans la boucle `render()`, `updateAnimations()` calcule le temps écoulé (`delta`) et met à jour les trois animations indépendamment.
 
-**À vérifier :** les trois personnages apparaissent devant leurs boutons respectifs, teintés en orange, rose et vert, avec leur ombre douce sur la dalle bleue sans trou. Cliquez sur chaque bouton : il reste enfoncé et lance uniquement la danse de son personnage ; un second clic le met en pause sans interrompre les autres.
-
 <a id="lesson-5-urlsearchparameters"></a>
-## 5.UrlSearchParameters — Changer les couleurs avec un paramètre d'URL
 
-Cet exercice reprend la scène et les trois danseurs de l'exercice 4, puis lit un **paramètre d'URL** nommé `color` dans la barre d'adresse du navigateur (`?color=orange`, `?color=pink` ou `?color=green`). Selon sa valeur, l'application adapte la couleur de la dalle et celle de l'arrière-plan dès le chargement. Sans paramètre ou avec une autre valeur, la scène conserve ses teintes bleues par défaut.
+## 5. Changer les couleurs avec un paramètre d'URL
+
+Cet exemple reprend la scène et les trois danseurs de la demo 4, puis lit un **paramètre d'URL** nommé `color` dans la barre d'adresse du navigateur (`?color=orange`, `?color=pink` ou `?color=green`). Selon sa valeur, l'application adapte la couleur de la dalle et celle de l'arrière-plan dès le chargement. Sans paramètre ou avec une autre valeur, la scène conserve ses teintes bleues par défaut.
 
 ![Trois personnages 3D et leurs boutons colorés posés sur une dalle terracotta orange, sur un fond pêche clair obtenu avec ?color=orange.](docs/images/5.UrlSearchParameters/apercu.png)
 
-*Avec `?color=orange` dans l'adresse, la dalle et le fond adoptent la palette orange tout en laissant ressortir les trois boutons et leurs personnages.*
+_Avec `?color=orange` dans l'adresse, la dalle et le fond adoptent la palette orange tout en laissant ressortir les trois boutons et leurs personnages._
 
-### Lancer l'exercice
+### Lancer la demo
 
 Depuis la racine du dépôt :
 
@@ -522,17 +497,17 @@ npm run dev
 
 ### Fichiers modifiés
 
-| Fichier | Rôle |
-| --- | --- |
-| [src/App.js](5.UrlSearchParameters/src/App.js) | Lit le paramètre `color` dans l'URL, choisit la palette correspondante et l'applique au fond ainsi qu'à la dalle. |
-| [index.html](5.UrlSearchParameters/index.html) | Point d'entrée HTML de l'exercice. |
-| [package.json](5.UrlSearchParameters/package.json) | Nom du paquet et scripts Vite (`dev`, `build`, `preview`). |
+| Fichier                                            | Rôle                                                                                                              |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [src/App.js](5.UrlSearchParameters/src/App.js)     | Lit le paramètre `color` dans l'URL, choisit la palette correspondante et l'applique au fond ainsi qu'à la dalle. |
+| [index.html](5.UrlSearchParameters/index.html)     | Point d'entrée HTML de la demo.                                                                                   |
+| [package.json](5.UrlSearchParameters/package.json) | Nom du paquet et scripts Vite (`dev`, `build`, `preview`).                                                        |
 
-Les classes [src/FbxAnimation.js](5.UrlSearchParameters/src/FbxAnimation.js), [src/Button3D.js](5.UrlSearchParameters/src/Button3D.js) et [src/FloorTexture.js](5.UrlSearchParameters/src/FloorTexture.js) restent identiques à l'exercice 4.
+Les classes [src/FbxAnimation.js](5.UrlSearchParameters/src/FbxAnimation.js), [src/Button3D.js](5.UrlSearchParameters/src/Button3D.js) et [src/FloorTexture.js](5.UrlSearchParameters/src/FloorTexture.js) restent identiques à la demo 4.
 
 ### 1. Lire le paramètre `color` dans l'adresse
 
-Dans une adresse comme `http://localhost:5173/?color=orange`, la partie qui commence par `?` s'appelle la **chaîne de requête** (*query string*). Le navigateur l'expose dans `window.location.search`, et l'objet standard `URLSearchParams` permet d'en extraire facilement une valeur par son nom.
+Dans une adresse comme `http://localhost:5173/?color=orange`, la partie qui commence par `?` s'appelle la **chaîne de requête** (_query string_). Le navigateur l'expose dans `window.location.search`, et l'objet standard `URLSearchParams` permet d'en extraire facilement une valeur par son nom.
 
 Dans [src/App.js](5.UrlSearchParameters/src/App.js), le `constructor` appelle d'abord `this.readUrlParams()` avant de créer la scène et le sol :
 
@@ -581,20 +556,19 @@ const material = new THREE.MeshStandardMaterial({
 });
 ```
 
-**À vérifier :** ouvrez l'adresse affichée par Vite, puis ajoutez successivement `?color=orange`, `?color=pink` et `?color=green` à la fin de l'URL et validez avec `Entrée`. La dalle et l'arrière-plan changent tous deux de teinte. Retirez le paramètre ou essayez `?color=test` : la scène retrouve son fond bleu clair et sa dalle bleue.
-
 <a id="lesson-6-basicfirebaseconnection"></a>
-## 6.BasicFirebaseConnection — Connecter Vite à Firebase et échanger des messages
 
-**Objectif :** relier une page web **Vite** à **Firebase Realtime Database** (une base de données partagée en ligne qui synchronise les données instantanément entre tous les navigateurs connectés) afin d'envoyer et d'afficher des messages en temps réel, sans scène 3D.
+## 6. Connecter Vite à Firebase et échanger des messages
+
+**Objectif :** relier une page web **Vite** à **Firebase Realtime Database** (une base de données partagée en ligne qui synchronise les données instantanément entre tous les navigateurs connectés) afin d'envoyer et d'afficher des messages en temps réel, sans scène 3D pour cet exemple.
 
 Chaque onglet ouvert génère un identifiant aléatoire (`UID`), envoie un message au clic sur le bouton `"Envoyer un message aléatoire"` et met à jour la zone de texte dès qu'un participant publie un nouveau message.
 
 ![Carte blanche centrée sur un fond bleu clair, avec un bouton orange « Envoyer un message aléatoire » et une zone de texte affichant trois messages reçus en temps réel.](docs/images/6.BasicFirebaseConnection/apercu.png)
 
-*Chaque ligne associe l'heure d'envoi, l'identifiant unique de l'onglet émetteur et son dernier message enregistré dans Firebase.*
+_Chaque ligne associe l'heure d'envoi, l'identifiant unique de l'onglet émetteur et son dernier message enregistré dans Firebase._
 
-### 1. Lancer l'exercice
+### 1. Lancer la demo
 
 Depuis la racine du dépôt :
 
@@ -622,14 +596,14 @@ La dépendance `firebase` fournit les modules permettant de se connecter au proj
 
 ### 3. Fichiers principaux
 
-| Fichier | Rôle |
-| --- | --- |
-| [index.html](6.BasicFirebaseConnection/index.html) | Structure HTML contenant le conteneur `#controls` et le `<textarea id="zoneMessages">`. |
-| [config/firebaseConfig.js](6.BasicFirebaseConnection/config/firebaseConfig.js) | Initialise la connexion Firebase et regroupe les méthodes `sendData()` et `listenToData()`. |
-| [src/main.js](6.BasicFirebaseConnection/src/main.js) | Charge la feuille de style, démarre `App` et nettoie l'instance lors d'une modification du code. |
-| [src/App.js](6.BasicFirebaseConnection/src/App.js) | Génère l'identifiant `UID`, crée le bouton d'envoi, publie un message aléatoire et écoute les mises à jour. |
-| [src/style.css](6.BasicFirebaseConnection/src/style.css) | Met en page la carte centrale, le bouton orange et la zone de messages. |
-| [package.json](6.BasicFirebaseConnection/package.json) | Déclare `firebase`, `vite` et les scripts `dev`, `build` et `preview`. |
+| Fichier                                                                        | Rôle                                                                                                        |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| [index.html](6.BasicFirebaseConnection/index.html)                             | Structure HTML contenant le conteneur `#controls` et le `<textarea id="zoneMessages">`.                     |
+| [config/firebaseConfig.js](6.BasicFirebaseConnection/config/firebaseConfig.js) | Initialise la connexion Firebase et regroupe les méthodes `sendData()` et `listenToData()`.                 |
+| [src/main.js](6.BasicFirebaseConnection/src/main.js)                           | Charge la feuille de style, démarre `App` et nettoie l'instance lors d'une modification du code.            |
+| [src/App.js](6.BasicFirebaseConnection/src/App.js)                             | Génère l'identifiant `UID`, crée le bouton d'envoi, publie un message aléatoire et écoute les mises à jour. |
+| [src/style.css](6.BasicFirebaseConnection/src/style.css)                       | Met en page la carte centrale, le bouton orange et la zone de messages.                                     |
+| [package.json](6.BasicFirebaseConnection/package.json)                         | Déclare `firebase`, `vite` et les scripts `dev`, `build` et `preview`.                                      |
 
 ### 4. Isoler la connexion dans `config/firebaseConfig.js`
 
@@ -668,11 +642,10 @@ Dans [index.html](6.BasicFirebaseConnection/index.html), un `<label>` associé �
 
 ### 6. Envoyer et écouter les messages dans `src/App.js`
 
-À l'ouverture de la page, le `constructor` de [src/App.js](6.BasicFirebaseConnection/src/App.js) attribue un **UID** (*Unique Identifier*, identifiant unique) aléatoire à l'onglet courant :
+À l'ouverture de la page, le `constructor` de [src/App.js](6.BasicFirebaseConnection/src/App.js) attribue un **UID** (_Unique Identifier_, identifiant unique) aléatoire à l'onglet courant :
 
 ```js
-FirebaseConfig.sourceUID =
-  "user" + Math.random().toString(36).replace(".", "");
+FirebaseConfig.sourceUID = "user" + Math.random().toString(36).replace(".", "");
 ```
 
 1. **Création du bouton (`creerBoutonMessage`) :** JavaScript crée un `<button type="button">` intitulé `"Envoyer un message aléatoire"` et l'insère dans `#controls`. Chaque clic tire une phrase au hasard dans `messagesAleatoires` et appelle `this.envoyerMessage(messageAleatoire)`.
@@ -688,33 +661,24 @@ FirebaseConfig.sourceUID =
    ```
 
    Comme chaque onglet écrit à son propre sous-chemin `UID`, un second clic du même onglet remplace son message précédent sans effacer ceux des autres participants.
+
 3. **Lecture en temps réel (`ecouterMessages`) :** l'application écoute le dossier parent `"messages"`. Dès qu'une donnée change, elle vide `#zoneMessages` puis parcourt chaque paire `[uid, messageData]` avec `Object.entries(data)` pour afficher l'heure, l'identifiant et le texte reçu.
-4. **Nettoyage (`dispose`) :** lorsque Vite recharge le module après une modification du code, `dispose()` coupe l'écouteur Firebase (`this.unsubscribe?.()`) et retire l'ancien bouton pour éviter les doublons.
-
-**À vérifier :**
-- Ouvrez la console du navigateur : `"Application initialisée"` puis `"Données reçues:"` s'affichent dès la connexion.
-- Cliquez sur `"Envoyer un message aléatoire"` : une ligne `[heure] user...: ...` apparaît dans la zone de texte. En recliquant dans le même onglet, la ligne de cet utilisateur se met à jour.
-- Ouvrez l'adresse locale dans un deuxième onglet et cliquez à nouveau : un second `user...` s'ajoute instantanément dans les deux fenêtres.
-
-### En cas de problème
-
-- **Aucun message ne s'affiche après un clic :** ouvrez la console du navigateur pour vérifier votre connexion Internet et contrôler que les règles de sécurité de Firebase Realtime Database autorisent encore la lecture et l'écriture sur `messages`.
-- **`databaseURL` manquant ou invalide :** assurez-vous que [config/firebaseConfig.js](6.BasicFirebaseConnection/config/firebaseConfig.js) contient bien l'adresse complète de la Realtime Database (`https://...firebasedatabase.app`).
 
 <a id="lesson-7-remotecontrol"></a>
-## 7.RemoteControl — Télécommander les animations d'une autre scène avec Firebase
 
-**Objectif :** réunir les exercices 5 et 6 pour transformer chaque scène colorée en télécommande pour les autres scènes grâce à **Firebase Realtime Database**.
+## 7. Télécommander les animations d'une autre scène avec Firebase
+
+**Objectif :** réunir les exemples 5 et 6 pour transformer chaque scène colorée en télécommande pour les autres scènes grâce à **Firebase Realtime Database**.
 
 Le paramètre d'URL `color` (`orange`, `pink` ou `green`) sert d'**identifiant unique** à la plateforme ouverte. Le déclenchement local des danseurs est mis en commentaire : un clic sur un bouton n'anime plus le personnage devant soi, mais envoie un ordre dans Firebase sous le chemin racine `connections`. Par exemple, cliquer sur le bouton **orange** depuis la plateforme **verte** (`?color=green`) lance l'animation **verte** sur la plateforme **orange** (`?color=orange`).
 
-| Fenêtre 1 — `?color=green` (émetteur) | Fenêtre 2 — `?color=orange` (récepteur) |
-| :---: | :---: |
+|                                                                                              Fenêtre 1 — `?color=green` (émetteur)                                                                                              |                                                                                  Fenêtre 2 — `?color=orange` (récepteur)                                                                                  |
+| :-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
 | ![Plateforme verte obtenue avec ?color=green, où les boutons orange et rose restent maintenus enfoncés en mode toggle tandis que les trois personnages locaux restent immobiles.](docs/images/7.RemoteControl/apercu-green.png) | ![Plateforme orange obtenue avec ?color=orange, où aucun bouton local n'est enfoncé tandis que le personnage vert danse en recevant la commande Firebase.](docs/images/7.RemoteControl/apercu-orange.png) |
 
-*À gauche (`?color=green`), les boutons orange et rose restent enfoncés simultanément en mode `"toggle"` sans animer les danseurs locaux. À droite (`?color=orange`), les boutons locaux sont relâchés mais le danseur vert s'anime grâce à la commande reçue depuis Firebase.*
+_À gauche (`?color=green`), les boutons orange et rose restent enfoncés simultanément en mode `"toggle"` sans animer les danseurs locaux. À droite (`?color=orange`), les boutons locaux sont relâchés mais le danseur vert s'anime grâce à la commande reçue depuis Firebase._
 
-### 1. Lancer l'exercice
+### 1. Lancer la demo
 
 Depuis la racine du dépôt :
 
@@ -729,7 +693,7 @@ Ouvrez ensuite **deux fenêtres côte à côte** sur l'adresse locale affichée 
 - Fenêtre 1 : `http://localhost:5173/?color=green`
 - Fenêtre 2 : `http://localhost:5173/?color=orange`
 
-Si vous partez du dossier de l'exercice 5 pour le recréer, installez la bibliothèque Firebase dans le dossier de l'exercice :
+Si vous partez du dossier de la demo 5 pour le recréer, installez la bibliothèque Firebase dans le dossier de la demo :
 
 ```sh
 npm i firebase
@@ -737,18 +701,18 @@ npm i firebase
 
 ### 2. Fichiers principaux
 
-| Fichier | Rôle |
-| --- | --- |
-| [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js) | Initialise Firebase Realtime Database et fournit `sendData()` et `listenToData()`. |
-| [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js) | Classe dédiée au pont Firebase : écoute `connections` avec `listen()` et envoie l'état d'un bouton avec `send()`. |
-| [src/App.js](7.RemoteControl/src/App.js) | Lit `?color=...` comme identifiant `sceneId`, commente l'action locale des boutons et pilote les animations reçues. |
-| [src/Button3D.js](7.RemoteControl/src/Button3D.js) | Gère les trois boutons 3D en mode `"toggle"`. |
-| [src/FbxAnimation.js](7.RemoteControl/src/FbxAnimation.js) | Charge chaque danseur `.fbx` et met son mouvement en lecture ou en pause avec `setPlaying()`. |
-| [package.json](7.RemoteControl/package.json) | Regroupe les dépendances `three`, `firebase` et `vite`. |
+| Fichier                                                              | Rôle                                                                                                                |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js) | Initialise Firebase Realtime Database et fournit `sendData()` et `listenToData()`.                                  |
+| [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js)         | Classe dédiée au pont Firebase : écoute `connections` avec `listen()` et envoie l'état d'un bouton avec `send()`.   |
+| [src/App.js](7.RemoteControl/src/App.js)                             | Lit `?color=...` comme identifiant `sceneId`, commente l'action locale des boutons et pilote les animations reçues. |
+| [src/Button3D.js](7.RemoteControl/src/Button3D.js)                   | Gère les trois boutons 3D en mode `"toggle"`.                                                                       |
+| [src/FbxAnimation.js](7.RemoteControl/src/FbxAnimation.js)           | Charge chaque danseur `.fbx` et met son mouvement en lecture ou en pause avec `setPlaying()`.                       |
+| [package.json](7.RemoteControl/package.json)                         | Regroupe les dépendances `three`, `firebase` et `vite`.                                                             |
 
 ### 3. Isoler le pont réseau dans `src/RemoteControl.js`
 
-Pour garder `App.js` lisible, toute la communication avec Firebase est placée dans une classe séparée : [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js). Elle s'appuie sur [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js), repris de l'exercice 6, avec deux méthodes principales : `listen()` pour recevoir et `send()` pour envoyer.
+Pour garder `App.js` lisible, toute la communication avec Firebase est placée dans une classe séparée : [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js). Elle s'appuie sur [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js), repris de la demo 6, avec deux méthodes principales : `listen()` pour recevoir et `send()` pour envoyer.
 
 ```js
 export default class RemoteControl {
@@ -797,15 +761,21 @@ export default class RemoteControl {
 
 ### 4. Identifier la scène et commenter le clic local dans `src/App.js`
 
-Dans `readUrlParams()`, la couleur lue dans l'URL devient aussi l'identifiant unique `this.sceneId` :
+Dans `readUrlParams()`, la couleur lue dans l'URL devient aussi l'identifiant unique `this.sceneId`. Si `?color=...` est absent ou invalide à l'ouverture, l'application choisit une couleur valide au hasard et l'ajoute directement dans la barre d'adresse avec `window.history.replaceState()` :
 
 ```js
-const color = params.get("color")?.toLowerCase();
-const isValidColor = Object.hasOwn(themes, color);
+let color = params.get("color")?.toLowerCase();
 
-this.sceneId = isValidColor ? color : null;
+if (!Object.hasOwn(themes, color)) {
+  const colors = Object.keys(themes);
+  color = colors[Math.floor(Math.random() * colors.length)];
+  params.set("color", color);
+  window.history.replaceState(null, "", `?${params.toString()}`);
+}
+
+this.sceneId = color;
 this.userName = params.get("name") || "ecal-mid2";
-this.theme = isValidColor ? themes[color] : defaultTheme;
+this.theme = themes[color];
 ```
 
 Dans `createStations()`, chaque station reçoit l'identifiant correspondant à sa couleur (`id: "orange"`, `"pink"` ou `"green"`).
@@ -839,8 +809,7 @@ const ownConnections = this.sceneId ? connections[this.sceneId] : null;
 
 for (const station of this.stations) {
   if (this.sceneId && station.button.mode === "toggle") {
-    station.button.active =
-      ownConnections?.[station.id]?.position === "down";
+    station.button.active = ownConnections?.[station.id]?.position === "down";
   }
 
   const senderCommand = this.sceneId
@@ -859,26 +828,17 @@ Suivons l'exemple complet entre deux fenêtres :
 3. La plateforme **orange** (`this.sceneId === "orange"`) reçoit la mise à jour : lorsqu'elle examine sa station `"green"`, elle lit `connections.green.orange.position === "down"`.
 4. Le danseur **vert** se met à danser sur la plateforme **orange**. Vous pouvez aussi enfoncer le bouton **rose** sur `?color=green` sans relâcher le bouton **orange** : chacun reste abaissé jusqu'à un second clic sur lui.
 
-**À vérifier :**
-- Sur `?color=green`, cliquez sur le bouton orange puis sur le bouton rose : les deux boutons restent enfoncés en même temps, aucun danseur ne s'anime sur la dalle verte, et le danseur **vert** démarre sur `?color=orange` (ainsi que sur `?color=pink` si cette fenêtre est ouverte).
-- Recliquez sur le bouton orange de `?color=green` : seul le bouton orange remonte et met en pause le danseur vert sur `?color=orange`, tandis que le bouton rose reste enfoncé.
-- Sur `?color=green`, cliquez sur le bouton **vert** : Firebase renvoie la commande dans `connections/green/green`, ce qui anime le danseur vert après l'aller-retour réseau.
-
-### En cas de problème
-
-- **Rien ne se passe au clic et un avertissement apparaît dans la console :** vérifiez que l'adresse contient bien `?color=orange`, `?color=pink` ou `?color=green` (sans paramètre, la dalle bleue par défaut n'a pas d'identifiant d'envoi).
-- **Une danse démarre dès l'ouverture de la page :** un autre participant maintient déjà son bouton de votre couleur à `position: "down"` dans `connections` sur la base Firebase partagée.
-
 <a id="lesson-demo"></a>
-## Demo — Six danseurs sous cloche en verre sur une grande plateforme
 
-**Objectif :** étendre la scène connectée de l'exercice 7 à une grande dalle carrée (**9,4 × 9,4 unités**) organisée en grille : les **six danseurs** sous **cloche en verre neutre** (`orange`, `pink`, `green`, `black`, `blue`, `red`) sont regroupés **deux par deux** au centre, tandis que les **six boutons** sont répartis de chaque côté. Les trois animations FBX existantes sont réutilisées deux fois.
+## Demo
+
+**Objectif :** étendre la scène connectée de la demo 7 à une grande dalle carrée.
 
 ![Grille de six stations sur une dalle carrée bleue aux coins arrondis : trois boutons à gauche et trois à droite encadrent six danseurs colorés regroupés deux par deux sous leurs cloches en verre neutre.](docs/images/Demo/apercu.png)
 
-*Les six cloches en verre neutre sont regroupées deux par deux au centre de la dalle carrée aux coins arrondis, encadrées par leurs boutons respectifs sur les deux côtés.*
+_Les six cloches en verre neutre sont regroupées deux par deux au centre de la dalle carrée aux coins arrondis, encadrées par leurs boutons respectifs sur les deux côtés._
 
-### 1. Lancer l'exercice
+### 1. Lancer la demo
 
 Depuis la racine du dépôt :
 
@@ -888,17 +848,17 @@ npm ci
 npm run dev
 ```
 
-Ajoutez `?color=orange`, `?color=pink`, `?color=green`, `?color=black`, `?color=blue` ou `?color=red` à l'adresse affichée par Vite pour identifier la plateforme et télécommander les cinq autres scènes via Firebase.
+À l'ouverture, si aucun paramètre `?color=` n'est fourni, une couleur parmi `orange`, `pink`, `green`, `black`, `blue` ou `red` est automatiquement ajoutée à l'adresse affichée par Vite pour identifier la plateforme et télécommander les cinq autres scènes via Firebase.
 
 ### 2. Fichiers ajoutés ou modifiés
 
-| Fichier | Rôle |
-| --- | --- |
-| [Demo/src/GlassCase.js](Demo/src/GlassCase.js) | Regroupe la cloche en verre neutre (`LatheGeometry` + `MeshPhysicalMaterial`) et la rainure circulaire d'encastrement (`RingGeometry`). |
-| [Demo/src/App.js](Demo/src/App.js) | Dispose les six stations en grille sur une dalle carrée `9,4 × 9,4` aux coins arrondis (`ExtrudeGeometry`), adapte les thèmes, le cadrage ainsi que les ombres et pose les six cloches. |
-| [Demo/src/FloorTexture.js](Demo/src/FloorTexture.js) | Accepte `repeatX` et `repeatY` (`0.5` sur les UV en unités du monde) pour conserver la finesse du grain. |
-| [Demo/src/RemoteControl.js](Demo/src/RemoteControl.js) | Synchronise l'état des six boutons et animations dans Firebase sous `connections/<id>/<target>`. |
-| [Demo/public/textures/equirectangular/pedestrian_overpass_1k.hdr](Demo/public/textures/equirectangular/pedestrian_overpass_1k.hdr) | Texture panoramique HDR utilisée pour les reflets sur le verre. |
+| Fichier                                                                                                                            | Rôle                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Demo/src/GlassCase.js](Demo/src/GlassCase.js)                                                                                     | Regroupe la cloche en verre neutre (`LatheGeometry` + `MeshPhysicalMaterial`) et la rainure circulaire d'encastrement (`RingGeometry`).                                                 |
+| [Demo/src/App.js](Demo/src/App.js)                                                                                                 | Dispose les six stations en grille sur une dalle carrée `9,4 × 9,4` aux coins arrondis (`ExtrudeGeometry`), adapte les thèmes, le cadrage ainsi que les ombres et pose les six cloches. |
+| [Demo/src/FloorTexture.js](Demo/src/FloorTexture.js)                                                                               | Accepte `repeatX` et `repeatY` (`0.5` sur les UV en unités du monde) pour conserver la finesse du grain.                                                                                |
+| [Demo/src/RemoteControl.js](Demo/src/RemoteControl.js)                                                                             | Synchronise l'état des six boutons et animations dans Firebase sous `connections/<id>/<target>`.                                                                                        |
+| [Demo/public/textures/equirectangular/pedestrian_overpass_1k.hdr](Demo/public/textures/equirectangular/pedestrian_overpass_1k.hdr) | Texture panoramique HDR utilisée pour les reflets sur le verre.                                                                                                                         |
 
 ### 3. Organiser les six stations en grille dans `src/App.js`
 
@@ -910,11 +870,41 @@ const caseX = 1.08;
 const buttonX = 3.55;
 
 const configs = [
-  { id: "orange", color: "#e88b35", side: -1, row: 0, file: "Hip_Hop_Dancing.fbx" },
-  { id: "pink", color: "#f078a8", side: -1, row: 1, file: "Hip_Hop_Dancing2.fbx" },
-  { id: "green", color: "#7ec96a", side: -1, row: 2, file: "Silly_Dancing.fbx" },
-  { id: "black", color: "#14161b", side: 1, row: 0, file: "Hip_Hop_Dancing.fbx" },
-  { id: "blue", color: "#3a86e8", side: 1, row: 1, file: "Hip_Hop_Dancing2.fbx" },
+  {
+    id: "orange",
+    color: "#e88b35",
+    side: -1,
+    row: 0,
+    file: "Hip_Hop_Dancing.fbx",
+  },
+  {
+    id: "pink",
+    color: "#f078a8",
+    side: -1,
+    row: 1,
+    file: "Hip_Hop_Dancing2.fbx",
+  },
+  {
+    id: "green",
+    color: "#7ec96a",
+    side: -1,
+    row: 2,
+    file: "Silly_Dancing.fbx",
+  },
+  {
+    id: "black",
+    color: "#14161b",
+    side: 1,
+    row: 0,
+    file: "Hip_Hop_Dancing.fbx",
+  },
+  {
+    id: "blue",
+    color: "#3a86e8",
+    side: 1,
+    row: 1,
+    file: "Hip_Hop_Dancing2.fbx",
+  },
   { id: "red", color: "#e04848", side: 1, row: 2, file: "Silly_Dancing.fbx" },
 ];
 ```
@@ -968,7 +958,5 @@ this.grooveMesh.rotation.x = -Math.PI / 2;
 this.grooveMesh.position.y = 0.002;
 ```
 
-- `polygonOffset` évite tout scintillement (*z-fighting*) entre la rainure et la surface de la dalle lors du zoom.
+- `polygonOffset` évite tout scintillement (_z-fighting_) entre la rainure et la surface de la dalle lors du zoom.
 - Comme la rainure est un objet opaque rendu avant la passe de transparence, sa moitié arrière reste visible à travers la cloche, ce qui donne l'impression que le verre est encastré dans le sol.
-
-**À vérifier :** les six cloches regroupées deux par deux au centre et les trois boutons de chaque côté occupent harmonieusement la dalle carrée `9,4 × 9,4`. Sur `?color=black`, la dalle gris ardoise permet de bien distinguer le bouton noir et son danseur.
