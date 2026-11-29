@@ -10,6 +10,7 @@ Un atelier de programmation créative. Chaque dossier contient un exercice, expl
 - [4.Load3dAnimation — Charger et teinter des animations FBX](#lesson-4-load3danimation)
 - [5.UrlSearchParameters — Changer les couleurs avec un paramètre d'URL](#lesson-5-urlsearchparameters)
 - [6.BasicFirebaseConnection — Connecter Vite à Firebase et échanger des messages](#lesson-6-basicfirebaseconnection)
+- [7.RemoteControl — Télécommander les animations d'une autre scène avec Firebase](#lesson-7-remotecontrol)
 
 <a id="lesson-1-threejsbutton"></a>
 
@@ -698,3 +699,156 @@ FirebaseConfig.sourceUID =
 
 - **Aucun message ne s'affiche après un clic :** ouvrez la console du navigateur pour vérifier votre connexion Internet et contrôler que les règles de sécurité de Firebase Realtime Database autorisent encore la lecture et l'écriture sur `messages`.
 - **`databaseURL` manquant ou invalide :** assurez-vous que [config/firebaseConfig.js](6.BasicFirebaseConnection/config/firebaseConfig.js) contient bien l'adresse complète de la Realtime Database (`https://...firebasedatabase.app`).
+
+<a id="lesson-7-remotecontrol"></a>
+## 7.RemoteControl — Télécommander les animations d'une autre scène avec Firebase
+
+**Objectif :** réunir les exercices 5 et 6 pour transformer chaque scène colorée en télécommande pour les autres scènes grâce à **Firebase Realtime Database**.
+
+Le paramètre d'URL `color` (`orange`, `pink` ou `green`) sert d'**identifiant unique** à la plateforme ouverte. Le déclenchement local des danseurs est mis en commentaire : un clic sur un bouton n'anime plus le personnage devant soi, mais envoie un ordre dans Firebase sous le chemin racine `connections`. Par exemple, cliquer sur le bouton **orange** depuis la plateforme **verte** (`?color=green`) lance l'animation **verte** sur la plateforme **orange** (`?color=orange`).
+
+| Fenêtre 1 — `?color=green` (émetteur) | Fenêtre 2 — `?color=orange` (récepteur) |
+| :---: | :---: |
+| ![Plateforme verte obtenue avec ?color=green, où les boutons orange et rose restent maintenus enfoncés en mode toggle tandis que les trois personnages locaux restent immobiles.](docs/images/7.RemoteControl/apercu-green.png) | ![Plateforme orange obtenue avec ?color=orange, où aucun bouton local n'est enfoncé tandis que le personnage vert danse en recevant la commande Firebase.](docs/images/7.RemoteControl/apercu-orange.png) |
+
+*À gauche (`?color=green`), les boutons orange et rose restent enfoncés simultanément en mode `"toggle"` sans animer les danseurs locaux. À droite (`?color=orange`), les boutons locaux sont relâchés mais le danseur vert s'anime grâce à la commande reçue depuis Firebase.*
+
+### 1. Lancer l'exercice
+
+Depuis la racine du dépôt :
+
+```sh
+cd 7.RemoteControl
+npm ci
+npm run dev
+```
+
+Ouvrez ensuite **deux fenêtres côte à côte** sur l'adresse locale affichée par Vite :
+
+- Fenêtre 1 : `http://localhost:5173/?color=green`
+- Fenêtre 2 : `http://localhost:5173/?color=orange`
+
+Si vous partez du dossier de l'exercice 5 pour le recréer, installez la bibliothèque Firebase dans le dossier de l'exercice :
+
+```sh
+npm i firebase
+```
+
+### 2. Fichiers principaux
+
+| Fichier | Rôle |
+| --- | --- |
+| [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js) | Initialise Firebase Realtime Database et définit `DEFAULT_PATH = "connections"` ainsi que `sendData()` et `listenToData()`. |
+| [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js) | Classe dédiée au pont Firebase : écoute `connections` en temps réel et envoie les commandes de la scène active. |
+| [src/App.js](7.RemoteControl/src/App.js) | Lit `?color=...` comme identifiant `sceneId`, commente l'action locale des boutons et pilote les animations reçues. |
+| [src/Button3D.js](7.RemoteControl/src/Button3D.js) | Gère les trois boutons 3D en mode `"toggle"`. |
+| [src/FbxAnimation.js](7.RemoteControl/src/FbxAnimation.js) | Charge chaque danseur `.fbx` et met son mouvement en lecture ou en pause avec `setPlaying()`. |
+| [package.json](7.RemoteControl/package.json) | Regroupe les dépendances `three`, `firebase` et `vite`. |
+
+### 3. Isoler le pont réseau dans `src/RemoteControl.js`
+
+Pour garder `App.js` lisible, toute la communication avec Firebase est placée dans une classe séparée : [src/RemoteControl.js](7.RemoteControl/src/RemoteControl.js). Elle s'appuie sur [config/firebaseConfig.js](7.RemoteControl/config/firebaseConfig.js), repris de l'exercice 6.
+
+```js
+export default class RemoteControl {
+  constructor({ id, name = "ecal-mid2", onUpdate }) {
+    this.id = id;
+    this.name = name;
+    this.path = FirebaseConfig.DEFAULT_PATH; // "connections"
+
+    if (this.id) {
+      FirebaseConfig.sourceUID = this.id;
+    }
+
+    this.unsubscribe = FirebaseConfig.listenToData(this.path, (data) => {
+      onUpdate?.(data ?? {});
+    });
+  }
+
+  send({ target, active }) {
+    if (!this.id) return;
+
+    return FirebaseConfig.sendData(`${this.path}/${this.id}/${target}`, {
+      date: Date.now(),
+      name: this.name,
+      position: active ? "down" : "up",
+      target,
+    });
+  }
+}
+```
+
+- **Chemin `connections/<id>/<target>` :** chaque bouton écrit dans son propre sous-chemin (par exemple `connections/green/orange` et `connections/green/pink`). Les trois boutons en mode `"toggle"` peuvent ainsi rester enfoncés simultanément jusqu'à ce qu'on reclique dessus, sans s'écraser mutuellement.
+- **Structure du message :**
+  - `date` : horodatage de l'action en millisecondes (`Date.now()`).
+  - `name` : nom de l'émetteur (modifiable avec le paramètre optionnel `?name=prenom-nom`, ou `"ecal-mid2"` par défaut).
+  - `position` : `"down"` lorsque le bouton reste enfoncé (`active === true`), `"up"` lorsqu'on le relâche (`active === false`).
+  - `target` : identifiant de la scène visée (`"orange"`, `"pink"` ou `"green"`).
+
+### 4. Identifier la scène et commenter le clic local dans `src/App.js`
+
+Dans `readUrlParams()`, la couleur lue dans l'URL devient aussi l'identifiant unique `this.sceneId` :
+
+```js
+const color = params.get("color")?.toLowerCase();
+const isValidColor = Object.hasOwn(themes, color);
+
+this.sceneId = isValidColor ? color : null;
+this.userName = params.get("name") || "ecal-mid2";
+this.theme = isValidColor ? themes[color] : defaultTheme;
+```
+
+Dans `createStations()`, chaque station reçoit l'identifiant correspondant à sa couleur (`id: "orange"`, `"pink"` ou `"green"`).
+
+Lors d'un clic dans `handleButtonClick()`, l'animation locale est volontairement commentée pour passer uniquement par Firebase :
+
+```js
+// Comportement par défaut commenté : l'animation locale n'est plus lancée directement.
+// station.animation.setPlaying(event.detail.active);
+
+this.remoteControl.send({
+  target: station.id,
+  active: event.detail.active,
+});
+```
+
+Chaque bouton fonctionne en mode `"toggle"` indépendant : un premier clic le maintient enfoncé (`active: true`) et un second clic sur ce même bouton le relâche (`active: false`), même si d'autres boutons de la plateforme sont déjà activés.
+
+### 5. Déclencher la bonne animation à la réception
+
+Chaque fois que le contenu de `connections` change dans Firebase, `handleRemoteUpdate(connections)` synchronise les boutons de la plateforme courante et parcourt ses trois stations :
+
+```js
+const ownConnections = this.sceneId ? connections[this.sceneId] : null;
+
+for (const station of this.stations) {
+  if (this.sceneId && station.button.mode === "toggle") {
+    station.button.active =
+      ownConnections?.[station.id]?.position === "down";
+  }
+
+  const senderCommand = this.sceneId
+    ? connections[station.id]?.[this.sceneId]
+    : null;
+  const shouldPlay = senderCommand?.position === "down";
+
+  station.animation.setPlaying(shouldPlay);
+}
+```
+
+Suivons l'exemple complet entre deux fenêtres :
+
+1. Sur la plateforme **verte** (`this.sceneId === "green"`), vous cliquez sur le bouton **orange** (`station.id === "orange"`).
+2. `RemoteControl` écrit `{ date: ..., name: "ecal-mid2", position: "down", target: "orange" }` dans `connections/green/orange`.
+3. La plateforme **orange** (`this.sceneId === "orange"`) reçoit la mise à jour : lorsqu'elle examine sa station `"green"`, elle lit `connections.green.orange.position === "down"`.
+4. Le danseur **vert** se met à danser sur la plateforme **orange**. Vous pouvez aussi enfoncer le bouton **rose** sur `?color=green` sans relâcher le bouton **orange** : chacun reste abaissé jusqu'à un second clic sur lui.
+
+**À vérifier :**
+- Sur `?color=green`, cliquez sur le bouton orange puis sur le bouton rose : les deux boutons restent enfoncés en même temps, aucun danseur ne s'anime sur la dalle verte, et le danseur **vert** démarre sur `?color=orange` (ainsi que sur `?color=pink` si cette fenêtre est ouverte).
+- Recliquez sur le bouton orange de `?color=green` : seul le bouton orange remonte et met en pause le danseur vert sur `?color=orange`, tandis que le bouton rose reste enfoncé.
+- Sur `?color=green`, cliquez sur le bouton **vert** : Firebase renvoie la commande dans `connections/green/green`, ce qui anime le danseur vert après l'aller-retour réseau.
+
+### En cas de problème
+
+- **Rien ne se passe au clic et un avertissement apparaît dans la console :** vérifiez que l'adresse contient bien `?color=orange`, `?color=pink` ou `?color=green` (sans paramètre, la dalle bleue par défaut n'a pas d'identifiant d'envoi).
+- **Une danse démarre dès l'ouverture de la page :** un autre participant maintient déjà son bouton de votre couleur à `position: "down"` dans `connections` sur la base Firebase partagée.
