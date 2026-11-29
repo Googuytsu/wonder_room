@@ -136,10 +136,9 @@ export default class App {
   }
 
   createRemoteControl() {
-    this.remoteControl = new RemoteControl({
-      id: this.sceneId,
-      name: this.userName,
-      onUpdate: (connections) => this.handleRemoteUpdate(connections),
+    this.remoteControl = new RemoteControl(this.sceneId, this.userName);
+    this.remoteControl.listen((connections) => {
+      this.handleRemoteUpdate(connections);
     });
   }
 
@@ -186,10 +185,7 @@ export default class App {
     // Comportement par défaut commenté : l'animation locale n'est plus lancée directement.
     // station.animation.setPlaying(event.detail.active);
 
-    this.remoteControl.send({
-      target: station.id,
-      active: event.detail.active,
-    });
+    this.remoteControl.send(station.id, event.detail.active);
   }
 
   handleRemoteUpdate(connections) {
