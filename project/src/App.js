@@ -1,32 +1,75 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import FloorTexture from "./FloorTexture.js";
 import Button3D from "./Button3D.js";
-import FbxAnimation from "./FbxAnimation.js";
+import Plant from "./Plant.js";
 import GlassCase from "./GlassCase.js";
 import RemoteControl from "./RemoteControl.js";
+import {
+  MODEL_URL,
+  STATION_IDS,
+  ISLAND,
+  plantName,
+  buttonName,
+  parseClipName,
+} from "./sceneContract.js";
 
 export default class App {
+  // Le constructeur ne prépare que ce qui ne dépend pas de scene.glb.
+  // Le reste se fait dans init(), une fois le glb chargé (un constructeur ne peut pas être async).
   constructor() {
     this.disposed = false;
+    this.stations = []; // vide tant que le glb n'est pas chargé : render() peut déjà tourner
     this.readUrlParams();
     this.createScene();
     this.createCamera();
     this.createRenderer();
     this.createEnvironment();
+    this.createControls();
+    this.onResize = this.resize.bind(this);
+    window.addEventListener("resize", this.onResize);
+    this.resize();
+    this.lastFrame = performance.now();
+    this.startAnimation();
+  }
+
+  async init() {
+    let gltf;
+    try {
+      gltf = await new GLTFLoader().loadAsync(MODEL_URL);
+    } catch (error) {
+      console.error(`Impossible de charger ${MODEL_URL} :`, error);
+      return;
+    }
+    // Vite a pu appeler dispose() (rechargement à chaud) pendant le chargement.
+    if (this.disposed) {
+      App.disposeObject(gltf.scene);
+      return;
+    }
+
+    this.model = gltf.scene; // tout le contenu de la collection EXPORT de scene.blend
+    this.clips = gltf.animations; // les AnimationClip, nommés comme les actions Blender
+    this.scene.add(this.model);
+
     this.createStations();
     this.createFloor();
     this.createButtons();
     this.createAnimations();
     this.createGlassCases();
-    this.createRemoteControl();
-    this.lastFrame = performance.now();
     this.createLights();
-    this.createControls();
-    this.setupEvents();
-    this.resize();
-    this.startAnimation();
+    this.createRemoteControl();
+    this.setupButtonEvents();
+  }
+
+  // Cherche un objet du glb par son nom Blender. Introuvable = avertissement clair, pas de crash.
+  findObject(name) {
+    const object = this.model.getObjectByName(name);
+    if (!object) {
+      console.warn(`« ${name} » introuvable dans ${MODEL_URL} : renommé ou supprimé dans Blender ?`);
+    }
+    return object ?? null;
   }
 
   readUrlParams() {
@@ -94,123 +137,92 @@ export default class App {
   }
 
   createStations() {
-    // Grille sur la dalle carrée : cloches regroupées 2 par 2 au centre et boutons sur chaque côté.
-    const rowsZ = [-2.75, 0, 2.75];
-    const caseX = 1.08;
-    const buttonX = 3.55;
-
-    const configs = [
-      { id: "orange", color: "#e88b35", side: -1, row: 0, file: "Hip_Hop_Dancing.fbx" },
-      { id: "pink", color: "#f078a8", side: -1, row: 1, file: "Hip_Hop_Dancing2.fbx" },
-      { id: "green", color: "#7ec96a", side: -1, row: 2, file: "Silly_Dancing.fbx" },
-      { id: "black", color: "#14161b", side: 1, row: 0, file: "Hip_Hop_Dancing.fbx" },
-      { id: "blue", color: "#3a86e8", side: 1, row: 1, file: "Hip_Hop_Dancing2.fbx" },
-      { id: "red", color: "#e04848", side: 1, row: 2, file: "Silly_Dancing.fbx" },
-    ];
-
-    this.stations = configs.map((config) => ({
-      ...config,
-      casePosition: { x: config.side * caseX, z: rowsZ[config.row] },
-      buttonPosition: { x: config.side * buttonX, z: rowsZ[config.row] },
+    // Les positions ne sont plus ici : elles viennent de scene.blend.
+    this.stations = STATION_IDS.map((id) => ({
+      id,
       button: null,
-      animation: null,
+      animation: null, // une Plant (même nom de champ que la Demo : handleRemoteUpdate ne change pas)
       glassCase: null,
     }));
   }
 
   createFloor() {
-    const size = 9.4;
-    const thickness = 0.26;
-    const cornerRadius = 0.65;
-    const bevel = 0.035;
-    this.floorSize = size;
-    this.floorThickness = thickness;
+    this.floor = this.findObject(ISLAND);
+    if (!this.floor) return;
 
-    // Carré aux coins arrondis extrudé pour adoucir la silhouette de la plateforme.
-    const half = size / 2 - bevel;
-    const r = cornerRadius - bevel;
-    const shape = new THREE.Shape()
-      .moveTo(-half + r, -half)
-      .lineTo(half - r, -half)
-      .absarc(half - r, -half + r, r, -Math.PI / 2, 0, false)
-      .lineTo(half, half - r)
-      .absarc(half - r, half - r, r, 0, Math.PI / 2, false)
-      .lineTo(-half + r, half)
-      .absarc(-half + r, half - r, r, Math.PI / 2, Math.PI, false)
-      .lineTo(-half, -half + r)
-      .absarc(-half + r, -half + r, r, Math.PI, Math.PI * 1.5, false);
+    // Seul le matériau nommé « Island » prend la couleur du thème et le grain :
+    // les autres matériaux de l'île gardent ceux choisis dans Blender.
+    this.floor.traverse((child) => {
+      if (!child.isMesh) return;
+      child.receiveShadow = true;
+      const material = child.material;
+      if (material.name !== ISLAND) return;
 
-    const geometry = new THREE.ExtrudeGeometry(shape, {
-      depth: thickness - bevel * 2,
-      bevelEnabled: true,
-      bevelThickness: bevel,
-      bevelSize: bevel,
-      bevelSegments: 4,
-      curveSegments: 24,
+      material.color.set(this.theme.floor);
+      // Le grain a besoin de coordonnées UV, et ne remplace pas une texture faite dans Blender.
+      if (!material.map && child.geometry.attributes.uv) {
+        // UV en mètres (projection par le dessus) : 0.5 répète le grain tous les 2 m.
+        this.floorTexture ??= new FloorTexture(this.renderer.capabilities.getMaxAnisotropy(), 0.5, 0.5);
+        material.map = this.floorTexture;
+        material.bumpMap = this.floorTexture;
+        material.bumpScale = 0.025;
+        material.needsUpdate = true; // une texture ajoutée change le shader
+      }
     });
-    geometry.rotateX(-Math.PI / 2);
-    geometry.computeBoundingBox();
-    // Aligner exactement la face supérieure à y = 0.
-    geometry.translate(0, -geometry.boundingBox.max.y, 0);
-
-    // ExtrudeGeometry exprime ses UV en unités du monde : 0.5 répète le grain tous les 2 m.
-    this.floorTexture = new FloorTexture(
-      this.renderer.capabilities.getMaxAnisotropy(),
-      0.5,
-      0.5,
-    );
-    const material = new THREE.MeshStandardMaterial({
-      color: this.theme.floor,
-      map: this.floorTexture,
-      bumpMap: this.floorTexture,
-      bumpScale: 0.025,
-      roughness: 0.95,
-      metalness: 0,
-    });
-
-    this.floor = new THREE.Mesh(geometry, material);
-    this.floor.receiveShadow = true;
-    this.scene.add(this.floor);
   }
 
   createButtons() {
-    const buttonSize = 1.15;
-    const height = this.floorThickness;
     for (const station of this.stations) {
+      const mesh = this.findObject(buttonName(station.id));
+      if (!mesh) continue;
+      if (!mesh.isMesh) {
+        // Plusieurs matériaux dans Blender = un Group de plusieurs meshes dans three.js.
+        console.warn(`« ${mesh.name} » doit être un seul mesh avec un seul matériau.`);
+        continue;
+      }
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       station.button = new Button3D({
-        size: buttonSize,
-        height,
+        mesh, // déjà dans la scène (il fait partie du glb)
         mode: "toggle",
-        color: station.color,
         camera: this.camera,
         domElement: this.renderer.domElement,
       });
-      station.button.mesh.castShadow = true;
-      station.button.mesh.receiveShadow = true;
-      station.button.mesh.position.x = station.buttonPosition.x;
-      station.button.mesh.position.z = station.buttonPosition.z;
-      this.scene.add(station.button.mesh);
     }
   }
 
   createAnimations() {
+    // Ranger les clips par plante : "Plant_red_enter" → clipsById.red.enter
+    const clipsById = Object.fromEntries(STATION_IDS.map((id) => [id, {}]));
+    for (const clip of this.clips) {
+      const parsed = parseClipName(clip.name);
+      if (!parsed) {
+        console.warn(`Clip « ${clip.name} » ignoré : le nom attendu est Plant_<couleur>_<idle|enter|active|exit>.`);
+        continue;
+      }
+      clipsById[parsed.id][parsed.state] = clip;
+    }
+
     for (const station of this.stations) {
-      station.animation = new FbxAnimation({
-        file: station.file,
-        color: station.color,
-        x: station.casePosition.x,
-        z: station.casePosition.z,
-        scale: 0.0084,
-      });
-      this.scene.add(station.animation.group);
+      const root = this.findObject(plantName(station.id));
+      if (!root) continue;
+      const clips = clipsById[station.id];
+      if (Object.keys(clips).length === 0) {
+        console.warn(`« ${root.name} » n'a aucun clip : actions absentes des pistes NLA dans Blender ?`);
+      }
+      station.animation = new Plant({ root, clips });
     }
   }
 
   createGlassCases() {
+    const position = new THREE.Vector3();
     for (const station of this.stations) {
+      if (!station.animation) continue;
+      // La cloche suit la plante : sa position vient de scene.blend.
+      station.animation.root.getWorldPosition(position);
       station.glassCase = new GlassCase({
-        x: station.casePosition.x,
-        z: station.casePosition.z,
+        x: position.x,
+        z: position.z,
         floorColor: this.theme.floor,
         environment: this.environmentTexture,
       });
@@ -227,18 +239,35 @@ export default class App {
   }
 
   createLights() {
+    // La lumière d'ambiance reste en code ; les autres viennent de Blender.
     const ambient = new THREE.HemisphereLight("#fff5e8", "#7e94aa", 1.7);
-    const sunlight = new THREE.DirectionalLight("#ffe9cf", 1.8);
-    sunlight.position.set(-6, 14, 10);
-    sunlight.castShadow = true;
-    sunlight.shadow.mapSize.set(2048, 2048);
-    sunlight.shadow.camera.left = -8;
-    sunlight.shadow.camera.right = 8;
-    sunlight.shadow.camera.top = 8;
-    sunlight.shadow.camera.bottom = -8;
-    sunlight.shadow.radius = 4;
-    sunlight.shadow.intensity = 0.45;
-    this.scene.add(ambient, sunlight);
+    this.scene.add(ambient);
+
+    const lights = [];
+    this.model.traverse((object) => {
+      if (object.isLight) lights.push(object);
+    });
+    if (lights.length === 0) {
+      console.warn(`Aucune lumière dans ${MODEL_URL} : ajoute un Sun à la collection EXPORT. Soleil par défaut utilisé.`);
+      const sunlight = new THREE.DirectionalLight("#ffe9cf", 1.8);
+      sunlight.position.set(-6, 14, 10);
+      this.scene.add(sunlight);
+      lights.push(sunlight);
+    }
+
+    for (const light of lights) {
+      // Ombres seulement pour les lumières directionnelles (Sun) : celles des Point lights
+      // demandent 6 rendus par image.
+      if (!light.isDirectionalLight) continue;
+      light.castShadow = true;
+      light.shadow.mapSize.set(2048, 2048);
+      light.shadow.camera.left = -8;
+      light.shadow.camera.right = 8;
+      light.shadow.camera.top = 8;
+      light.shadow.camera.bottom = -8;
+      light.shadow.radius = 4;
+      light.shadow.intensity = 0.45;
+    }
   }
 
   createControls() {
@@ -252,12 +281,10 @@ export default class App {
     this.controls.update();
   }
 
-  setupEvents() {
-    this.onResize = this.resize.bind(this);
-    window.addEventListener("resize", this.onResize);
+  setupButtonEvents() {
     this.onButtonClick = this.handleButtonClick.bind(this);
     for (const station of this.stations) {
-      station.button.addEventListener("button-click", this.onButtonClick);
+      station.button?.addEventListener("button-click", this.onButtonClick);
     }
   }
 
@@ -280,7 +307,7 @@ export default class App {
 
     for (const station of this.stations) {
       // En mode toggle, garder chaque bouton synchronisé avec son entrée Firebase.
-      if (this.sceneId && station.button.mode === "toggle") {
+      if (this.sceneId && station.button?.mode === "toggle") {
         station.button.active =
           ownConnections?.[station.id]?.position === "down";
       }
@@ -292,7 +319,7 @@ export default class App {
         : null;
       const shouldPlay = senderCommand?.position === "down";
 
-      station.animation.setPlaying(shouldPlay);
+      station.animation?.setPlaying(shouldPlay);
     }
   }
 
@@ -302,7 +329,7 @@ export default class App {
     this.lastFrame = now;
 
     for (const station of this.stations) {
-      station.animation.update(delta);
+      station.animation?.update(delta);
     }
   }
 
@@ -326,27 +353,36 @@ export default class App {
 
   render() {
     this.controls.update();
-    for (const station of this.stations) station.button.update();
+    for (const station of this.stations) station.button?.update();
     this.updateAnimations();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  // Libère la mémoire GPU (géométries, matériaux) de tout un sous-arbre.
+  static disposeObject(root) {
+    root.traverse((child) => {
+      if (!child.isMesh) return;
+      child.geometry.dispose();
+      for (const material of [child.material].flat()) material.dispose();
+    });
+    root.removeFromParent();
   }
 
   dispose() {
     this.disposed = true;
     window.removeEventListener("resize", this.onResize);
     this.renderer.setAnimationLoop(null);
-    this.remoteControl.dispose();
+    this.remoteControl?.dispose();
     this.controls.dispose();
     for (const station of this.stations) {
-      station.button.removeEventListener("button-click", this.onButtonClick);
-      station.button.dispose();
-      station.animation.dispose();
+      station.button?.removeEventListener("button-click", this.onButtonClick);
+      station.button?.dispose();
+      station.animation?.dispose();
       station.glassCase?.dispose();
     }
+    if (this.model) App.disposeObject(this.model);
     this.environmentTexture?.dispose();
-    this.floor.geometry.dispose();
-    this.floor.material.dispose();
-    this.floorTexture.dispose();
+    this.floorTexture?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
