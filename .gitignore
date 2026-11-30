@@ -2,3 +2,7 @@
 /.agents/skills/project-tutorial/
 /.agents/rules/tutorial-maintenance.md
 /.devin/
+
+# Blender : sauvegardes automatiques (.blend1) et fichiers temporaires de sauvegarde (.blend@)
+*.blend1
+*.blend@
