@@ -11,9 +11,12 @@ class FirebaseConfig {
     this.config = {
       apiKey: "AIzaSyDA5lIUa2gbP5lP0KPQclwpnnabWS-lL_4",
       authDomain: "sb-wonder-room.firebaseapp.com",
+      databaseURL:
+        "https://sb-wonder-room-default-rtdb.europe-west1.firebasedatabase.app",
       projectId: "sb-wonder-room",
       storageBucket: "sb-wonder-room.firebasestorage.app",
       messagingSenderId: "1014940816262",
+      appId: "1:1014940816262:web:7703be2fd8f8911ed31207",
     };
 
     // Initialisation de Firebase
