@@ -43,11 +43,11 @@ Les `.blend` sont hors de `public/` : tout ce qui est dans `public/` est publié
 
 ## Le contrat de noms
 
-On peut tout changer dans Blender (forme, position, animation, lumière), **sauf ces noms** :
+On peut tout changer dans Blender (forme, position, animation, lumière, décor), **sauf ces noms**.
+Tout autre objet de la collection `EXPORT` (île, décor…) est libre : il apparaît tel quel dans la page.
 
 | Nom | Quoi |
 |---|---|
-| `Island` | le sol ; son matériau nommé `Island` prend la couleur de la page |
 | `Button_<couleur>` | un bouton : **un seul mesh, un seul matériau, à lui seul** (le survol change sa couleur) |
 | `Plant_<couleur>` | l'Empty racine d'une plante ; propriété `fade` = durée des fondus (s) |
 | `Plant_<couleur>_<état>` | une action (= un clip) de la plante, voir les états ci-dessous |
@@ -66,13 +66,13 @@ On peut tout changer dans Blender (forme, position, animation, lumière), **sauf
 **Dans `plant_<couleur>.blend`** (rappelées dans son texte *LISEZ-MOI*) :
 
 - Chaque pièce est un enfant (direct ou non) de l'Empty `Plant_<couleur>` **et** rangée dans la collection `Plant_<couleur>`.
-- La plante reste centrée sur l'origine et tient dans le fil de fer `GUIDE_cloche` (rayon 0,84 m, hauteur 2,34 m).
+- La plante reste centrée sur l'origine. Le fil de fer `GUIDE_cloche` (rayon 0,84 m, hauteur 2,34 m) n'est qu'un repère de taille : il n'est pas exporté.
 - **Chaque action doit être dans une piste NLA** (muette, c'est OK). Une action hors piste **n'est pas exportée, sans message**. Pour la modifier : *NLA Editor* → clic sur la bande → **Tab** → modifier → **Tab**.
 - Une action peut animer plusieurs pièces. Chaque clip doit poser toutes les propriétés qu'il veut tenir : si `enter` agrandit la tête et que `active` doit la garder grande, `active` la garde grande aussi. Sinon three.js la remet à sa taille d'origine.
 
 **Dans `scene.blend`** :
 
-- Les plantes sont **liées** (*Link*) puis rendues déplaçables (*Library Override*). On place une plante en déplaçant son Empty `Plant_<couleur>`, et la cloche suit.
+- Les plantes sont **liées** (*Link*) puis rendues déplaçables (*Library Override*). On place une plante en déplaçant son Empty `Plant_<couleur>`.
 - Pour exporter, inutile d'enregistrer `scene.blend` si tu n'y as rien déplacé.
 - Les réglages de l'exporter sont enregistrés dans le fichier : ne pas y toucher.
 
@@ -82,7 +82,19 @@ On peut tout changer dans Blender (forme, position, animation, lumière), **sauf
 - **Non exporté** : Geometry Nodes animés, particules, *Area lights*, caméras (la caméra est dans le code).
 - **Simulations** : *Cloth* / *Soft Body* → *Physics → Cache → Bake*, puis *Save as Shape Key*, puis désactiver le modifier. *Rigid Body* → *Object → Rigid Body → Bake to Keyframes*.
 - **Faire disparaître un objet** : échelle à 0 avec une interpolation *Constant*.
-- **Lumière** : un *Sun* dans `EXPORT` (lui seul fait des ombres). Une force de 1.8 dans Blender = 1.8 dans la page.
+- **Lumières** : toutes viennent de `EXPORT`, le code n'en ajoute aucune. Seuls les *Sun* font des ombres. Une force de 1.8 dans Blender = 1.8 dans la page.
+
+## Rendu : ce que le glTF ne transporte pas
+
+Le code n'ajoute **aucun mesh ni aucune lumière**. Il ne règle que trois choses que le glTF n'exporte pas, en haut de `src/App.js` :
+
+| Réglage | Dans la page | Pour voir pareil dans Blender |
+|---|---|---|
+| Environnement (`ENVIRONMENT_COLOR`) | blanc uniforme : fond, lumière d'ambiance et reflets | *World* → *Color* blanc, *Strength* 1 |
+| Tone mapping (`TONE_MAPPING`, `EXPOSURE`) | AgX, exposition 0 | *Render Properties → Color Management* : *View Transform* AgX, *Exposure* 0 |
+| Caméra | orthographique, vue de 3/4 | — |
+
+Si tu changes l'un de ces réglages dans Blender, il faut changer la constante correspondante dans `App.js`.
 
 ## Git et OneDrive
 

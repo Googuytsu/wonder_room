@@ -29,12 +29,6 @@ export default class Plant {
     // Propriété personnalisée Blender → userData (option d'export « Custom Properties »).
     this.fade = root.userData.fade ?? PLANT_DEFAULTS.fade;
 
-    root.traverse((child) => {
-      if (!child.isMesh) return;
-      child.castShadow = true;
-      child.receiveShadow = true;
-    });
-
     // Le mixer anime les objets trouvés sous root, par leur nom (Plant_red_stem, …).
     this.mixer = new THREE.AnimationMixer(root);
     this.actions = {};

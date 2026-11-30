@@ -1,20 +1,27 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import FloorTexture from "./FloorTexture.js";
 import Button3D from "./Button3D.js";
 import Plant from "./Plant.js";
-import GlassCase from "./GlassCase.js";
 import RemoteControl from "./RemoteControl.js";
 import {
   MODEL_URL,
   STATION_IDS,
-  ISLAND,
   plantName,
   buttonName,
   parseClipName,
 } from "./sceneContract.js";
+
+// Tout ce qui se voit vient de scene.glb (donc de Blender). Le code n'ajoute AUCUN mesh
+// ni AUCUNE lumière. Il ne règle que ce que le glTF ne transporte pas :
+
+// Environnement (le « World » de Blender, que le glTF n'exporte pas) : blanc uniforme pour l'instant.
+// Il sert de fond, de lumière d'ambiance et de reflet. Blender : World blanc, force 1.
+const ENVIRONMENT_COLOR = "#ffffff";
+
+// Rendu (Blender → Render Properties → Color Management) : AgX, exposition 0.
+const TONE_MAPPING = THREE.AgXToneMapping;
+const EXPOSURE = 0; // en « stops », comme dans Blender
 
 export default class App {
   // Le constructeur ne prépare que ce qui ne dépend pas de scene.glb.
@@ -57,11 +64,10 @@ export default class App {
     this.scene.add(this.model);
 
     this.createStations();
-    this.createFloor();
+    this.setupShadows();
     this.createButtons();
     this.createAnimations();
-    this.createGlassCases();
-    this.createLights();
+    this.setupLights();
     this.createRemoteControl();
     this.setupButtonEvents();
   }
@@ -76,36 +82,25 @@ export default class App {
   }
 
   readUrlParams() {
-    // Lecture du paramètre ?color=... comme identifiant unique de la scène.
-    const themes = {
-      orange: { background: "#ead1bc", floor: "#c46d3b" },
-      pink: { background: "#e8cad7", floor: "#b85c84" },
-      green: { background: "#c5dbc4", floor: "#568f5b" },
-      black: { background: "#78808e", floor: "#575e6b" },
-      blue: { background: "#b8d0ee", floor: "#3d6cb3" },
-      red: { background: "#e69a96", floor: "#b83b3b" },
-    };
+    // Lecture du paramètre ?color=... comme identifiant unique de la page.
     const params = new URLSearchParams(window.location.search);
     let color = params.get("color")?.toLowerCase();
 
     // Si aucune couleur valide n'est présente dans l'URL, on en ajoute une automatiquement.
-    if (!Object.hasOwn(themes, color)) {
-      const colors = Object.keys(themes);
-      color = colors[Math.floor(Math.random() * colors.length)];
+    if (!STATION_IDS.includes(color)) {
+      color = STATION_IDS[Math.floor(Math.random() * STATION_IDS.length)];
       params.set("color", color);
       window.history.replaceState(null, "", `?${params.toString()}`);
     }
 
     this.sceneId = color;
     this.userName = params.get("name") || "ecal-mid2";
-    this.theme = themes[color];
   }
 
   createScene() {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(this.theme.background);
-    document.documentElement.style.backgroundColor = this.theme.background;
-    document.body.style.backgroundColor = this.theme.background;
+    document.documentElement.style.backgroundColor = ENVIRONMENT_COLOR;
+    document.body.style.backgroundColor = ENVIRONMENT_COLOR;
   }
 
   createCamera() {
@@ -117,60 +112,42 @@ export default class App {
   createRenderer() {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = TONE_MAPPING;
+    this.renderer.toneMappingExposure = 2 ** EXPOSURE; // Blender compte en stops : +1 = deux fois plus clair
     this.renderer.shadowMap.enabled = true;
     document.body.appendChild(this.renderer.domElement);
   }
 
   createEnvironment() {
-    this.environmentTexture = null;
-    new RGBELoader()
-      .setPath("textures/equirectangular/")
-      .load("pedestrian_overpass_1k.hdr", (texture) => {
-        if (this.disposed) {
-          texture.dispose();
-          return;
-        }
-        texture.mapping = THREE.EquirectangularReflectionMapping;
-        this.environmentTexture = texture;
-        for (const station of this.stations) {
-          station.glassCase?.setEnvironment(texture);
-        }
-      });
+    // Une « HDRI » uniforme : on rend une scène vide au fond blanc dans une texture d'environnement
+    // (PMREM = format que three.js utilise pour l'éclairage et les reflets d'environnement).
+    // Pour une vraie HDRI plus tard : RGBELoader → texture.mapping = EquirectangularReflectionMapping.
+    const color = new THREE.Color(ENVIRONMENT_COLOR);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const blank = new THREE.Scene();
+    blank.background = color;
+    this.environmentTexture = pmrem.fromScene(blank).texture;
+    pmrem.dispose();
+
+    this.scene.environment = this.environmentTexture; // éclaire et se reflète sur tous les matériaux
+    this.scene.background = color; // comme le World visible en rendu dans Blender
   }
 
   createStations() {
-    // Les positions ne sont plus ici : elles viennent de scene.blend.
+    // Les positions ne sont pas ici : elles viennent de scene.blend.
     this.stations = STATION_IDS.map((id) => ({
       id,
       button: null,
       animation: null, // une Plant (même nom de champ que la Demo : handleRemoteUpdate ne change pas)
-      glassCase: null,
     }));
   }
 
-  createFloor() {
-    this.floor = this.findObject(ISLAND);
-    if (!this.floor) return;
-
-    // Seul le matériau nommé « Island » prend la couleur du thème et le grain :
-    // les autres matériaux de l'île gardent ceux choisis dans Blender.
-    this.floor.traverse((child) => {
+  // Le glTF n'exporte pas les réglages d'ombre de Blender : tous les meshes projettent et reçoivent.
+  setupShadows() {
+    this.model.traverse((child) => {
       if (!child.isMesh) return;
+      child.castShadow = true;
       child.receiveShadow = true;
-      const material = child.material;
-      if (material.name !== ISLAND) return;
-
-      material.color.set(this.theme.floor);
-      // Le grain a besoin de coordonnées UV, et ne remplace pas une texture faite dans Blender.
-      if (!material.map && child.geometry.attributes.uv) {
-        // UV en mètres (projection par le dessus) : 0.5 répète le grain tous les 2 m.
-        this.floorTexture ??= new FloorTexture(this.renderer.capabilities.getMaxAnisotropy(), 0.5, 0.5);
-        material.map = this.floorTexture;
-        material.bumpMap = this.floorTexture;
-        material.bumpScale = 0.025;
-        material.needsUpdate = true; // une texture ajoutée change le shader
-      }
     });
   }
 
@@ -183,8 +160,6 @@ export default class App {
         console.warn(`« ${mesh.name} » doit être un seul mesh avec un seul matériau.`);
         continue;
       }
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
       station.button = new Button3D({
         mesh, // déjà dans la scène (il fait partie du glb)
         mode: "toggle",
@@ -217,19 +192,27 @@ export default class App {
     }
   }
 
-  createGlassCases() {
-    const position = new THREE.Vector3();
-    for (const station of this.stations) {
-      if (!station.animation) continue;
-      // La cloche suit la plante : sa position vient de scene.blend.
-      station.animation.root.getWorldPosition(position);
-      station.glassCase = new GlassCase({
-        x: position.x,
-        z: position.z,
-        floorColor: this.theme.floor,
-        environment: this.environmentTexture,
-      });
-      this.scene.add(station.glassCase.group);
+  // Les lumières sont celles de scene.blend. Le code ne fait que régler leurs ombres
+  // (le glTF n'exporte pas les réglages d'ombre de Blender).
+  setupLights() {
+    const lights = [];
+    this.model.traverse((object) => {
+      if (object.isLight) lights.push(object);
+    });
+    if (lights.length === 0) {
+      console.warn(`Aucune lumière dans ${MODEL_URL} : seul l'environnement éclaire la scène. Ajoute un Sun à la collection EXPORT.`);
+    }
+
+    for (const light of lights) {
+      // Ombres seulement pour les Sun : celles des Point lights demandent 6 rendus par image.
+      if (!light.isDirectionalLight) continue;
+      light.castShadow = true;
+      light.shadow.mapSize.set(2048, 2048);
+      light.shadow.camera.left = -8;
+      light.shadow.camera.right = 8;
+      light.shadow.camera.top = 8;
+      light.shadow.camera.bottom = -8;
+      light.shadow.radius = 4;
     }
   }
 
@@ -239,38 +222,6 @@ export default class App {
       name: this.userName,
       onUpdate: (connections) => this.handleRemoteUpdate(connections),
     });
-  }
-
-  createLights() {
-    // La lumière d'ambiance reste en code ; les autres viennent de Blender.
-    const ambient = new THREE.HemisphereLight("#fff5e8", "#7e94aa", 1.7);
-    this.scene.add(ambient);
-
-    const lights = [];
-    this.model.traverse((object) => {
-      if (object.isLight) lights.push(object);
-    });
-    if (lights.length === 0) {
-      console.warn(`Aucune lumière dans ${MODEL_URL} : ajoute un Sun à la collection EXPORT. Soleil par défaut utilisé.`);
-      const sunlight = new THREE.DirectionalLight("#ffe9cf", 1.8);
-      sunlight.position.set(-6, 14, 10);
-      this.scene.add(sunlight);
-      lights.push(sunlight);
-    }
-
-    for (const light of lights) {
-      // Ombres seulement pour les lumières directionnelles (Sun) : celles des Point lights
-      // demandent 6 rendus par image.
-      if (!light.isDirectionalLight) continue;
-      light.castShadow = true;
-      light.shadow.mapSize.set(2048, 2048);
-      light.shadow.camera.left = -8;
-      light.shadow.camera.right = 8;
-      light.shadow.camera.top = 8;
-      light.shadow.camera.bottom = -8;
-      light.shadow.radius = 4;
-      light.shadow.intensity = 0.45;
-    }
   }
 
   createControls() {
@@ -381,11 +332,9 @@ export default class App {
       station.button?.removeEventListener("button-click", this.onButtonClick);
       station.button?.dispose();
       station.animation?.dispose();
-      station.glassCase?.dispose();
     }
     if (this.model) App.disposeObject(this.model);
     this.environmentTexture?.dispose();
-    this.floorTexture?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

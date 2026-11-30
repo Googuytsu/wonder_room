@@ -13,9 +13,6 @@ export const MODEL_URL = "models/scene.glb";
 // Les 6 stations. L'ordre et les ids sont ceux de ?color=... dans l'URL.
 export const STATION_IDS = Object.freeze(["orange", "pink", "green", "black", "blue", "red"]);
 
-// Le sol.
-export const ISLAND = "Island";
-
 // États d'une plante, dans l'ordre où ils s'enchaînent. Tous optionnels, au moins un par plante.
 //   idle   : boucle quand personne n'appuie
 //   enter  : une fois, à l'appui
@@ -34,11 +31,10 @@ export const plantName = (id) => `Plant_${id}`;
 export const buttonName = (id) => `Button_${id}`;
 export const clipName = (id, state) => `Plant_${id}_${state}`;
 
-// Tous les objets qui doivent exister dans le glb.
-export const REQUIRED_OBJECTS = Object.freeze([
-  ISLAND,
-  ...STATION_IDS.flatMap((id) => [plantName(id), buttonName(id)]),
-]);
+// Tous les objets qui doivent exister dans le glb (le reste de la scène est libre).
+export const REQUIRED_OBJECTS = Object.freeze(
+  STATION_IDS.flatMap((id) => [plantName(id), buttonName(id)]),
+);
 
 // "Plant_red_enter" -> { id: "red", state: "enter" }.
 // Renvoie null si le nom ne suit pas le format ou utilise un id ou un état inconnu.

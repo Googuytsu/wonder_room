@@ -9,7 +9,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   STATION_IDS,
-  ISLAND,
   REQUIRED_OBJECTS,
   plantName,
   buttonName,
@@ -121,13 +120,7 @@ for (const id of STATION_IDS) {
 
 // --- 5. Avertissements (ne bloquent pas le push)
 if (!nodes.some((node) => node.extensions?.KHR_lights_punctual)) {
-  warnings.push("Aucune lumière exportée (Sun dans EXPORT ? « Punctual Lights » coché ?) : la page utilisera un soleil par défaut.");
-}
-const islandNode = nodes[byName.get(ISLAND)];
-const islandMaterialNames = (meshes[islandNode?.mesh]?.primitives ?? [])
-  .map((primitive) => gltf.materials?.[primitive.material]?.name);
-if (islandNode && !islandMaterialNames.includes(ISLAND)) {
-  warnings.push(`Aucun matériau nommé « ${ISLAND} » sur l'île : la couleur du thème ne s'appliquera pas.`);
+  warnings.push("Aucune lumière exportée (Sun dans EXPORT ? « Punctual Lights » coché ?) : seul l'environnement blanc éclairera la scène.");
 }
 
 // --- Résultat

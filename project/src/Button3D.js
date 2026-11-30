@@ -1,14 +1,12 @@
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 export default class Button3D extends EventTarget {
   /**
-   * Deux façons de créer un bouton :
-   *   - { mesh } : un mesh existant (venu de scene.glb). Sa position, sa taille et sa couleur
-   *     viennent de Blender ; il doit avoir son propre matériau, car le survol change sa couleur.
-   *   - { size, height, color } : le bouton est construit en code (comme dans la Demo).
+   * Rend cliquable un mesh existant, venu de scene.glb : le bouton n'est jamais construit en code.
+   * Sa position, sa taille et sa couleur viennent de Blender ; il doit avoir son propre matériau,
+   * car le survol change sa couleur.
    */
-  constructor({ mesh = null, size = 1, height = 0.26, camera, domElement, mode = "momentary", radius = 0.05, color = "#e88b35" }) {
+  constructor({ mesh, camera, domElement, mode = "momentary" }) {
     super();
     this.camera = camera;
     this.domElement = domElement;
@@ -21,21 +19,12 @@ export default class Button3D extends EventTarget {
     this.raycaster = new THREE.Raycaster();
     this.defaultCursor = domElement.style.cursor;
 
-    if (mesh) {
-      this.mesh = mesh;
-      // Hauteur réelle du bouton = hauteur de sa géométrie × son échelle Y.
-      mesh.geometry.computeBoundingBox();
-      const box = mesh.geometry.boundingBox;
-      height = (box.max.y - box.min.y) * mesh.scale.y;
-      this.restY = mesh.position.y; // position de repos = celle choisie dans Blender
-    } else {
-      this.mesh = new THREE.Mesh(
-        new RoundedBoxGeometry(size, height, size, 3, radius),
-        new THREE.MeshStandardMaterial({ color, roughness: 0.8 }),
-      );
-      this.restY = height / 2;
-      this.mesh.position.y = this.restY;
-    }
+    this.mesh = mesh;
+    // Hauteur réelle du bouton = hauteur de sa géométrie × son échelle Y.
+    mesh.geometry.computeBoundingBox();
+    const box = mesh.geometry.boundingBox;
+    const height = (box.max.y - box.min.y) * mesh.scale.y;
+    this.restY = mesh.position.y; // position de repos = celle choisie dans Blender
     this.pressDepth = height * 0.6;
 
     // Couleurs en objets THREE.Color : celle du matériau au repos, un peu plus claire au survol.
