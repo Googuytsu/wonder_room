@@ -103,6 +103,13 @@ Blender ≥ 4.2 : utiliser les **Collection Exporters**. Vérifier d'abord la ve
 
 L'exporter est réglé dans `scene.blend`, la seule scène exportée.
 
+**Résultats du test (Blender 5.3, 2026-11-30)** :
+- Lier une plante comme **instance de collection** → ❌ le glb ne contient qu'un Empty vide.
+- La lier puis faire un **Library Override** (*Object → Library Override → Make*) → ✅ noms, hiérarchie, `extras` et clips intacts ; on la place en déplaçant l'Empty `Plant_<id>` surchargé. Une action ou une propriété ajoutée dans `plant_<id>.blend` apparaît au prochain *Export All*, sans toucher à `scene.blend`.
+- Une **action à slots** anime plusieurs pièces et donne un seul clip.
+- Une action qui n'est dans **aucune piste NLA n'est pas exportée**, sans message d'erreur. Une piste muette (y compris *[Action Stash]*) est exportée.
+- Deux réglages en plus : *Lighting Mode* = **Unitless** (sinon le Sun est multiplié par 683) et *Animation* → **Set all glTF Animation starting at 0** (sinon les boucles ont un à-coup d'une image).
+
 - Tout ce qui s'exporte va dans une collection `EXPORT`.
 - *Collection Properties → Exporters → Add → glTF 2.0*
 - Chemin **relatif** au `.blend` : `//../project/public/models/scene.glb`
