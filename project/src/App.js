@@ -129,7 +129,7 @@ export default class App {
     this.environmentTexture = pmrem.fromScene(blank).texture;
     pmrem.dispose();
 
-    this.scene.environment = this.environmentTexture; // éclaire et se reflète sur tous les matériaux
+    // this.scene.environment = this.environmentTexture; // éclaire et se reflète sur tous les matériaux
     this.scene.background = color; // comme le World visible en rendu dans Blender
   }
 
