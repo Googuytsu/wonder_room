@@ -1,0 +1,107 @@
+# Pipeline Blender → scene.glb → page
+
+Tout ce qu'on voit dans la page (île, boutons, plantes, soleil, positions, animations) vient de **Blender**.
+Aucune ligne de code ne change quand une animation, une position ou une lumière change.
+
+## Workflow
+
+**Animer sa plante** (chacun la sienne) :
+
+1. Dans `project/3d_assets/plant_<couleur>.blend` : modèle, anime, enregistre.
+2. Ouvre `project/3d_assets/scene.blend` → collection **EXPORT** → *Collection Properties* → *Exporters* → **Export All**.
+3. `git add` de ta `plant_<couleur>.blend` et de `public/models/scene.glb` → `git commit` → `git push`. Le push est contrôlé automatiquement.
+
+**Recevoir les nouveautés** :
+
+1. Dans `project/` : `npm run update`. Si `npm run dev` tourne, la page se recharge toute seule.
+
+**Premier setup** :
+
+```sh
+git clone <url du dépôt>
+cd wonder_room/project
+npm install        # installe aussi le contrôle avant push
+npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
+```
+
+| Commande (dans `project/`) | Effet |
+|---|---|
+| `npm run dev` | lance la page ; elle se recharge quand `scene.glb` change |
+| `npm run update` | `git pull --ff-only` puis `npm install` |
+| `npm run check:glb` | vérifie `scene.glb` contre le contrat, sans pusher |
+
+## Fichiers
+
+| Fichier | Rôle | Qui le modifie |
+|---|---|---|
+| `3d_assets/plant_<couleur>.blend` | une plante, centrée sur l'origine, avec ses animations | **son seul propriétaire** |
+| `3d_assets/scene.blend` | île, boutons, soleil, placement des 6 plantes (liées) | chacun, **après avoir prévenu les autres** |
+| `public/models/scene.glb` | l'export, le seul fichier que charge la page | *Export All* (jamais à la main) |
+| `src/sceneContract.js` | le contrat de noms ci-dessous | rarement |
+
+Les `.blend` sont hors de `public/` : tout ce qui est dans `public/` est publié tel quel avec le site.
+
+## Le contrat de noms
+
+On peut tout changer dans Blender (forme, position, animation, lumière), **sauf ces noms** :
+
+| Nom | Quoi |
+|---|---|
+| `Island` | le sol ; son matériau nommé `Island` prend la couleur de la page |
+| `Button_<couleur>` | un bouton : **un seul mesh, un seul matériau, à lui seul** (le survol change sa couleur) |
+| `Plant_<couleur>` | l'Empty racine d'une plante ; propriété `fade` = durée des fondus (s) |
+| `Plant_<couleur>_<état>` | une action (= un clip) de la plante, voir les états ci-dessous |
+
+`<couleur>` = `orange`, `pink`, `green`, `black`, `blue`, `red`.
+
+| État | Quand il joue | S'il n'existe pas |
+|---|---|---|
+| `idle` | en boucle quand personne n'appuie | pose de repos immobile |
+| `enter` | une fois, à l'appui | on passe à `active` |
+| `active` | en boucle tant que le bouton est enfoncé | figé sur la dernière image de `enter` |
+| `exit` | une fois, au relâchement, puis retour à `idle` | retour direct à `idle` |
+
+## Règles Blender
+
+**Dans `plant_<couleur>.blend`** (rappelées dans son texte *LISEZ-MOI*) :
+
+- Chaque pièce est un enfant (direct ou non) de l'Empty `Plant_<couleur>` **et** rangée dans la collection `Plant_<couleur>`.
+- La plante reste centrée sur l'origine et tient dans le fil de fer `GUIDE_cloche` (rayon 0,84 m, hauteur 2,34 m).
+- **Chaque action doit être dans une piste NLA** (muette, c'est OK). Une action hors piste **n'est pas exportée, sans message**. Pour la modifier : *NLA Editor* → clic sur la bande → **Tab** → modifier → **Tab**.
+- Une action peut animer plusieurs pièces. Chaque clip doit poser toutes les propriétés qu'il veut tenir : si `enter` agrandit la tête et que `active` doit la garder grande, `active` la garde grande aussi. Sinon three.js la remet à sa taille d'origine.
+
+**Dans `scene.blend`** :
+
+- Les plantes sont **liées** (*Link*) puis rendues déplaçables (*Library Override*). On place une plante en déplaçant son Empty `Plant_<couleur>`, et la cloche suit.
+- Pour exporter, inutile d'enregistrer `scene.blend` si tu n'y as rien déplacé.
+- Les réglages de l'exporter sont enregistrés dans le fichier : ne pas y toucher.
+
+**Partout** :
+
+- **Couleurs** : tape-les dans le champ **Hex** du sélecteur de couleur. Blender stocke les couleurs en linéaire ; une valeur sRGB tapée telle quelle donne des teintes délavées dans la page.
+- **Non exporté** : Geometry Nodes animés, particules, *Area lights*, caméras (la caméra est dans le code).
+- **Simulations** : *Cloth* / *Soft Body* → *Physics → Cache → Bake*, puis *Save as Shape Key*, puis désactiver le modifier. *Rigid Body* → *Object → Rigid Body → Bake to Keyframes*.
+- **Faire disparaître un objet** : échelle à 0 avec une interpolation *Constant*.
+- **Lumière** : un *Sun* dans `EXPORT` (lui seul fait des ombres). Une force de 1.8 dans Blender = 1.8 dans la page.
+
+## Git et OneDrive
+
+- Le dépôt est dans OneDrive : **mets la synchronisation en pause** (icône OneDrive → *Suspendre la synchronisation*) avant un `npm run update` ou un *Export All*. Un fichier `…-<nom du PC>.blend` est une copie de conflit OneDrive : compare, garde la bonne version, supprime l'autre.
+- Git ne sait pas fusionner deux versions d'un `.blend`. D'où la règle « un propriétaire par plante, on prévient avant de toucher `scene.blend` ». Un conflit sur `scene.glb` n'est pas grave : refais *Export All*.
+- Le contrôle avant push vérifie le `scene.glb` **du commit envoyé**. En cas d'urgence seulement : `git push --no-verify`.
+
+## Erreurs fréquentes
+
+| Symptôme | Cause probable | Solution |
+|---|---|---|
+| Push bloqué : « `Plant_red` introuvable » | objet renommé, supprimé ou sorti de la collection `EXPORT` | remettre le nom exact, refaire *Export All*, `git commit --amend` ou nouveau commit |
+| Push bloqué : « `Plant_red` n'a aucun clip » | actions hors des pistes NLA | les ranger dans une piste NLA (*Push Down*), réexporter |
+| Push bloqué : « Clip « Action.001 » : nom inconnu » | action pas renommée | la renommer `Plant_<couleur>_<état>` |
+| Push bloqué : « … n'est pas un enfant de `Plant_red` » | pièce animée sans parent | la rendre enfant de l'Empty (*Ctrl+P*) |
+| La page ne change pas après l'export | serveur lancé avant un changement de `vite.config.js`, ou glb exporté ailleurs | relancer `npm run dev` ; vérifier que `public/models/scene.glb` a changé |
+| La page montre toujours l'ancienne version | cache du navigateur | rechargement forcé : *Ctrl+Shift+R* |
+| Une plante manque dans `scene.blend` | `plant_<couleur>.blend` renommé ou déplacé | *File → External Data → Report Missing Files*, puis *Relocate* dans l'Outliner (mode *Blender File*) |
+| Entre `enter` et `active`, la plante « saute » | `active` ne tient pas ce que `enter` a changé | voir la règle des clips plus haut |
+| Survoler un bouton en colore un autre | deux boutons partagent un matériau | *Make Single User* sur le matériau |
+| `npm run update` : « Diverging branches can't be fast-forwarded » | tu as des commits locaux, et il y en a de nouveaux sur le dépôt | `git pull --rebase`, ou demander de l'aide avant de fusionner |
+| Le push n'est pas contrôlé | `npm install` jamais lancé dans ce clone | `npm install` dans `project/` |
