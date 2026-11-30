@@ -9,12 +9,11 @@ class FirebaseConfig {
   constructor() {
     // Configuration Firebase
     this.config = {
-      apiKey: "",
-      authDomain: "",
-      projectId: "",
-      storageBucket: "",
-      messagingSenderId: "",
-      
+      apiKey: "AIzaSyDA5lIUa2gbP5lP0KPQclwpnnabWS-lL_4",
+      authDomain: "sb-wonder-room.firebaseapp.com",
+      projectId: "sb-wonder-room",
+      storageBucket: "sb-wonder-room.firebasestorage.app",
+      messagingSenderId: "1014940816262",
     };
 
     // Initialisation de Firebase
