@@ -36,9 +36,12 @@ export default class App {
   }
 
   async init() {
+    // En dev, ?v=<heure> rend l'URL unique à chaque chargement : le navigateur ne peut pas
+    // resservir une ancienne version de scene.glb depuis son cache.
+    const url = import.meta.env.DEV ? `${MODEL_URL}?v=${Date.now()}` : MODEL_URL;
     let gltf;
     try {
-      gltf = await new GLTFLoader().loadAsync(MODEL_URL);
+      gltf = await new GLTFLoader().loadAsync(url);
     } catch (error) {
       console.error(`Impossible de charger ${MODEL_URL} :`, error);
       return;

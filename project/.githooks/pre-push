@@ -1,0 +1,25 @@
+#!/bin/sh
+# Hook Git pre-push : refuse d'envoyer un scene.glb qui ne respecte pas le contrat
+# (project/src/sceneContract.js). Activé par « npm install » (script prepare).
+#
+# Git lance ce script depuis la racine du dépôt et lui donne, sur l'entrée standard,
+# une ligne par branche envoyée : <ref locale> <commit local> <ref distante> <commit distant>.
+# On vérifie le scene.glb tel qu'il est DANS le commit envoyé, pas celui du disque.
+# En cas d'urgence : git push --no-verify (saute le contrôle).
+
+GLB=project/public/models/scene.glb
+status=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in
+    *[!0]*) ;;      # commit normal
+    *) continue ;;  # que des zéros = suppression d'une branche distante : rien à vérifier
+  esac
+  git cat-file -e "$local_sha:$GLB" 2>/dev/null || continue  # pas de glb dans ce commit
+  git show "$local_sha:$GLB" | node project/scripts/check-glb.js - || status=1
+done
+
+if [ "$status" -ne 0 ]; then
+  echo "Push annulé : le scene.glb envoyé ne respecte pas le contrat."
+fi
+exit $status

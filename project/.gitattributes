@@ -1,0 +1,3 @@
+# Les hooks Git sont des scripts sh : toujours en fins de ligne LF, même sous Windows
+# (avec core.autocrlf=true, Git les écrirait en CRLF et sh ne pourrait plus les lire).
+.githooks/* text eol=lf
