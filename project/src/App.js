@@ -6,6 +6,7 @@ import Plant from "./Plant.js";
 import RemoteControl from "./RemoteControl.js";
 import { prepareLights, addLightTracks } from "./lights.js";
 import { sortClips } from "./clips.js";
+import { applyEnvironment } from "./environment.js";
 import {
   MODEL_URL,
   STATION_IDS,
@@ -70,6 +71,7 @@ export default class App {
     this.createButtons();
     this.setupLights(); // avant les animations : les lumières animées ajoutent des pistes aux clips
     this.createAnimations();
+    this.applyEnvironment();
     this.createRemoteControl();
     this.setupButtonEvents();
   }
@@ -112,7 +114,8 @@ export default class App {
   }
 
   createRenderer() {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    // alpha : le fond peut être transparent (image ou fond HTML derrière la 3D, réglé dans Blender)
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.toneMapping = TONE_MAPPING;
     this.renderer.toneMappingExposure = 2 ** EXPOSURE; // Blender compte en stops : +1 = deux fois plus clair
@@ -133,6 +136,17 @@ export default class App {
 
     // this.scene.environment = this.environmentTexture; // éclaire et se reflète sur tous les matériaux
     this.scene.background = color; // comme le World visible en rendu dans Blender
+  }
+
+  // Fond et éclairage d'ambiance réglés dans Blender (voir environment.js). Sans réglages dans le
+  // glb, on garde ENVIRONMENT_COLOR ci-dessus.
+  async applyEnvironment() {
+    this.undoEnvironment = await applyEnvironment({
+      model: this.model,
+      scene: this.scene,
+      renderer: this.renderer,
+    });
+    if (this.disposed) this.undoEnvironment();
   }
 
   createStations() {
@@ -321,6 +335,7 @@ export default class App {
     this.ambientMixer?.stopAllAction();
     if (this.model) App.disposeObject(this.model);
     this.environmentTexture?.dispose();
+    this.undoEnvironment?.();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

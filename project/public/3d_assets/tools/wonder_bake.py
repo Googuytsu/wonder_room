@@ -102,14 +102,32 @@ def exportable(socket):
     return False
 
 
+def displacement_linked(mat):
+    """Vrai si la sortie Displacement du matériau est branchée (relief : image ou procédural)."""
+    if not mat or not mat.use_nodes:
+        return False
+    out = next((n for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+    return bool(out and out.inputs["Displacement"].is_linked)
+
+
+def bake_displacement_enabled():
+    scene = bpy.context.scene
+    return bool(scene and getattr(scene, "wonder_bake_displacement", True))
+
+
 def inputs_to_bake(mat):
-    """Noms des entrées procédurales à cuire (après retour au procédural si déjà cuit)."""
+    """Noms des entrées procédurales à cuire (après retour au procédural si déjà cuit).
+    Le glTF n'a pas de displacement : s'il y en a un (et que l'option est cochée), on cuit
+    aussi la normale, qui le contiendra en relief, même si Normal est déjà une image ou vide."""
     bsdf = principled(mat)
     if not bsdf:
         return []
     if PROP in mat:
         return list(json.loads(mat[PROP])["links"])
-    return [name for name in PASSES if not exportable(bsdf.inputs[name])]
+    names = [name for name in PASSES if not exportable(bsdf.inputs[name])]
+    if "Normal" not in names and bake_displacement_enabled() and displacement_linked(mat):
+        names.append("Normal")
+    return names
 
 
 def is_local(id_data):
@@ -137,13 +155,18 @@ def restore(mat):
     data = json.loads(mat[PROP])
     tree = mat.node_tree
     bsdf = tree.nodes.get(data["bsdf"])
-    for input_name, (node_name, socket_id) in data["links"].items():
-        node = tree.nodes.get(node_name)
-        if not bsdf or not node:
+    for input_name, original in data["links"].items():
+        if not bsdf:
             continue
         target = bsdf.inputs[input_name]
         for link in list(target.links):
             tree.links.remove(link)
+        if original is None:  # l'entrée était vide (ex. normale cuite pour le displacement seul)
+            continue
+        node_name, socket_id = original
+        node = tree.nodes.get(node_name)
+        if not node:
+            continue
         source = next((s for s in node.outputs if s.identifier == socket_id), None)
         if source:
             tree.links.new(source, target)
@@ -226,12 +249,16 @@ def bake_signature(context, mat, obj, size):
     import hashlib
     import numpy as np
 
-    parts = [f"size {size}", f"object {obj.name_full}"]
+    parts = [f"size {size}", f"object {obj.name_full}",
+             f"displacement {bake_displacement_enabled()} {mat.displacement_method}"]
     tree_signature(mat.node_tree, parts, set())
     if PROP in mat:  # cuit : les branchements procéduraux sont notés, pas dans l'arbre
         data = json.loads(mat[PROP])
         bsdf = mat.node_tree.nodes.get(data["bsdf"])
-        for input_name, (node_name, socket_id) in data["links"].items():
+        for input_name, original in data["links"].items():
+            if original is None:
+                continue  # entrée vide avant la cuisson : pas de lien procédural
+            node_name, socket_id = original
             target = bsdf.inputs[input_name].identifier if bsdf else input_name
             parts.append(f"link {node_name}.{socket_id} > {data['bsdf']}.{target}")
     digest = hashlib.sha1("\n".join(sorted(parts)).encode("utf-8"))
@@ -269,6 +296,10 @@ def ensure_uv(context, obj):
     """Ajoute des UV (Smart UV Project) aux objets qui n'en ont pas."""
     if obj.data.uv_layers:
         return False
+    # Seul cet objet doit passer en édition : les autres objets sélectionnés y entreraient aussi
+    # (édition multi-objets) et Smart UV Project écraserait LEURS UV.
+    for o in context.view_layer.objects:
+        o.select_set(False)
     context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
@@ -281,8 +312,8 @@ def ensure_uv(context, obj):
 def bake_material(context, mat, obj, size, report):
     tree = mat.node_tree
     bsdf = principled(mat)
-    to_bake = inputs_to_bake(mat)
     restore(mat)  # si déjà cuit : on repart du procédural
+    to_bake = inputs_to_bake(mat)  # puis on décide (l'option displacement a pu changer)
 
     blend = os.path.splitext(os.path.basename(bpy.data.filepath))[0] or "sans_nom"
     folder = bpy.path.abspath(TEXTURE_DIR)
@@ -305,6 +336,12 @@ def bake_material(context, mat, obj, size, report):
         o.select_set(False)
     obj.select_set(True)
     context.view_layer.objects.active = obj
+
+    # Le displacement « vrai » (Displacement only / and Bump) déplacerait la géométrie pendant la
+    # cuisson : on le passe en relief (Bump) le temps de cuire, pour qu'il finisse dans la normale.
+    saved_displacement = mat.displacement_method
+    if displacement_linked(mat) and bake_displacement_enabled():
+        mat.displacement_method = "BUMP"
 
     baked = {}
     try:
@@ -340,6 +377,7 @@ def bake_material(context, mat, obj, size, report):
             image.filepath = bpy.path.relpath(path)
             baked[input_name] = node
     finally:
+        mat.displacement_method = saved_displacement
         for other, node in temp_nodes:
             other.node_tree.nodes.remove(node)
         bpy.data.images.remove(dummy)
@@ -348,9 +386,10 @@ def bake_material(context, mat, obj, size, report):
     links = {}
     for input_name, node in baked.items():
         target = bsdf.inputs[input_name]
-        old = target.links[0]
-        links[input_name] = [old.from_node.name, old.from_socket.identifier]
-        tree.links.remove(old)
+        old = target.links[0] if target.links else None  # vide : normale cuite pour le displacement
+        links[input_name] = [old.from_node.name, old.from_socket.identifier] if old else None
+        if old:
+            tree.links.remove(old)
         if input_name == "Normal":
             normal_map = tree.nodes.new("ShaderNodeNormalMap")
             normal_map.name = normal_map.label = PREFIX + "normal_map"
@@ -848,7 +887,184 @@ def wonder_sync(*_args):
             sync_light(obj)
         elif obj.type == "EMPTY" and PLANT_NAME.match(obj.name):
             sync_plant(obj)
+    if bpy.context.scene:
+        sync_environment(bpy.context.scene)
     return None  # pour bpy.app.timers : ne pas relancer
+
+
+# --- Fond et environnement de la page -------------------------------------------------------
+# Le glTF n'exporte ni le World ni le fond. Les réglages du panneau « Fond et environnement »
+# sont recopiés automatiquement en propriété wonder_environment de la collection EXPORT :
+# l'export les met dans les extras de la scène glTF, et src/environment.js les applique.
+# Les fichiers (HDRI, image de fond) sont copiés dans 3d_assets/environment/, que la page sert.
+# Rien n'est modifié dans le World existant : la prévisualisation utilise un World à part.
+
+ENV_PROP = "wonder_environment"
+ENV_DIR = "//environment"
+WORLD_NAME = "WONDER_World"                  # World de prévisualisation créé par l'outil
+PREVIOUS_WORLD = "wonder_previous_world"     # sur la scène : le World à remettre
+HDRI_GLOB = "*.hdr;*.exr;*.jpg;*.jpeg;*.png;*.webp"
+IMAGE_GLOB = "*.jpg;*.jpeg;*.png;*.webp;*.gif;*.svg"
+
+
+def public_url(path):
+    """Adresse de `path` pour la page (relative au dossier public/), ou None s'il n'y est pas."""
+    if not path:
+        return None
+    parts = os.path.normpath(bpy.path.abspath(path)).replace("\\", "/").split("/")
+    if "public" not in parts:
+        return None
+    start = len(parts) - parts[::-1].index("public")
+    return "/".join(parts[start:])
+
+
+def copy_into_environment(source):
+    """Copie `source` dans 3d_assets/environment/ (sauf s'il est déjà servi par la page) et
+    renvoie son chemin relatif au .blend. L'original n'est ni déplacé ni modifié."""
+    import shutil
+
+    source = os.path.normpath(bpy.path.abspath(source))
+    if public_url(source):
+        return bpy.path.relpath(source)
+    folder = bpy.path.abspath(ENV_DIR)
+    os.makedirs(folder, exist_ok=True)
+    target = os.path.join(folder, os.path.basename(source))
+    if not (os.path.isfile(target) and os.path.getsize(target) == os.path.getsize(source)):
+        shutil.copy2(source, target)
+    return bpy.path.relpath(target)
+
+
+def environment_settings(scene):
+    """Les réglages tels que la page les lit (voir src/environment.js)."""
+    environment = {"mode": scene.wonder_env_mode}
+    if scene.wonder_env_mode == "hdri":
+        environment["url"] = public_url(scene.wonder_env_file)
+        environment["strength"] = round(scene.wonder_env_strength, 4)
+        environment["rotation"] = round(scene.wonder_env_rotation, 5)  # radians, autour de la verticale
+    background = {"mode": scene.wonder_bg_mode}
+    if scene.wonder_bg_mode in {"color", "image", "transparent"}:
+        background["color"] = [round(c, 5) for c in scene.wonder_bg_color]  # sRGB (comme en CSS)
+    if scene.wonder_bg_mode == "hdri":
+        background["url"] = public_url(scene.wonder_env_file)
+        background["blur"] = round(scene.wonder_bg_blur, 4)
+        background["strength"] = round(scene.wonder_bg_strength, 4)
+        background["rotation"] = round(scene.wonder_env_rotation, 5)
+    if scene.wonder_bg_mode == "image":
+        background["url"] = public_url(scene.wonder_bg_image)
+    return {"environment": environment, "background": background}
+
+
+def sync_environment(scene):
+    """Recopie les réglages sur la collection EXPORT (seulement dans le fichier qui l'a)."""
+    col = bpy.data.collections.get("EXPORT")
+    if col is None or col.library is not None:
+        return False
+    return write_props(col, {ENV_PROP: environment_settings(scene)}, (ENV_PROP,))
+
+
+def srgb_to_linear(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def build_preview_world(scene):
+    """(Re)construit le World WONDER_World d'après les réglages, pour voir dans Blender
+    (mode Rendu ou Material Preview avec « World ») ce que la page affichera."""
+    world = bpy.data.worlds.get(WORLD_NAME) or bpy.data.worlds.new(WORLD_NAME)
+    world.use_nodes = True
+    nt = world.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    out.location = (600, 0)
+
+    env_image = None
+    if scene.wonder_env_file and os.path.isfile(bpy.path.abspath(scene.wonder_env_file)):
+        env_image = bpy.data.images.load(bpy.path.abspath(scene.wonder_env_file), check_existing=True)
+
+    def hdri_background(strength, y):
+        """Background branché sur l'HDRI tourné comme dans la page."""
+        coords = nt.nodes.new("ShaderNodeTexCoord")
+        mapping = nt.nodes.new("ShaderNodeMapping")
+        mapping.vector_type = "POINT"
+        mapping.inputs["Rotation"].default_value[2] = -scene.wonder_env_rotation  # tourne l'HDRI de +rotation
+        tex = nt.nodes.new("ShaderNodeTexEnvironment")
+        tex.image = env_image
+        node = nt.nodes.new("ShaderNodeBackground")
+        node.inputs["Strength"].default_value = strength
+        for i, n in enumerate((coords, mapping, tex, node)):
+            n.location = (-600 + 250 * i, y)
+        nt.links.new(coords.outputs["Generated"], mapping.inputs["Vector"])
+        nt.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Color"], node.inputs["Color"])
+        return node
+
+    # Ce qui éclaire (rayons non caméra) : l'HDRI, ou rien (seules les lumières de la scène).
+    if scene.wonder_env_mode == "hdri" and env_image:
+        lighting = hdri_background(scene.wonder_env_strength, 200)
+    else:
+        lighting = nt.nodes.new("ShaderNodeBackground")
+        lighting.inputs["Strength"].default_value = 0.0
+        lighting.location = (150, 200)
+    # Ce que la caméra voit derrière la scène : le fond de la page.
+    if scene.wonder_bg_mode == "hdri" and env_image:
+        backdrop = hdri_background(scene.wonder_bg_strength, -200)
+    else:
+        backdrop = nt.nodes.new("ShaderNodeBackground")
+        backdrop.inputs["Color"].default_value = (*[srgb_to_linear(c) for c in scene.wonder_bg_color], 1.0)
+        backdrop.location = (150, -200)
+    path = nt.nodes.new("ShaderNodeLightPath")
+    path.location = (150, 450)
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    mix.location = (400, 0)
+    nt.links.new(path.outputs["Is Camera Ray"], mix.inputs["Fac"])
+    nt.links.new(lighting.outputs["Background"], mix.inputs[1])
+    nt.links.new(backdrop.outputs["Background"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+
+    if scene.world != world:
+        scene[PREVIOUS_WORLD] = scene.world.name if scene.world else ""
+        scene.world = world
+    return world
+
+
+def restore_previous_world(scene):
+    """Remet le World d'avant la prévisualisation (WONDER_World reste dans le fichier)."""
+    name = scene.get(PREVIOUS_WORLD)
+    if name is None:
+        return False
+    scene.world = bpy.data.worlds.get(name) if name else None
+    del scene[PREVIOUS_WORLD]
+    return True
+
+
+def read_world(scene):
+    """Reprend l'HDRI, la force et la rotation du World actuel (s'il a une Environment Texture).
+    Renvoie un message, ou None si rien à reprendre."""
+    world = scene.world
+    if not (world and world.use_nodes):
+        return None
+    tex = next((n for n in world.node_tree.nodes if n.type == "TEX_ENVIRONMENT" and n.image), None)
+    if tex is None:
+        return None
+    image = tex.image
+    if image.packed_file:  # HDRI empaqueté dans le .blend : on en écrit une copie
+        folder = bpy.path.abspath(ENV_DIR)
+        os.makedirs(folder, exist_ok=True)
+        target = os.path.join(folder, bpy.path.basename(image.filepath) or image.name)
+        with open(target, "wb") as f:
+            f.write(image.packed_file.data)
+        scene.wonder_env_file = bpy.path.relpath(target)
+    elif os.path.isfile(bpy.path.abspath(image.filepath)):
+        scene.wonder_env_file = copy_into_environment(image.filepath)
+    else:
+        return f"Fichier de l'HDRI introuvable : {image.filepath}"
+    background = next((n for n in world.node_tree.nodes if n.type == "BACKGROUND"), None)
+    if background:
+        scene.wonder_env_strength = background.inputs["Strength"].default_value
+    mapping = next((n for n in world.node_tree.nodes if n.type == "MAPPING"), None)
+    if mapping:
+        scene.wonder_env_rotation = -mapping.inputs["Rotation"].default_value[2]
+    scene.wonder_env_mode = "hdri"
+    return f"Repris du World « {world.name} » : {bpy.path.basename(scene.wonder_env_file)}"
 
 
 # --- Simulation de tissu → shape keys ------------------------------------------------------
@@ -1126,6 +1342,7 @@ class WONDER_PT_bake(bpy.types.Panel):
                 col.label(text=f"   {mat.name} ← {bpy.path.basename(mat.library.filepath) if mat.library else '?'}")
 
         layout.prop(context.scene, "wonder_bake_size")
+        layout.prop(context.scene, "wonder_bake_displacement")
         row = layout.row(align=True)
         row.operator(WONDER_OT_bake.bl_idname, icon="RENDER_STILL")
         row.operator(WONDER_OT_bake.bl_idname, text="", icon="FILE_REFRESH").force = True  # tout recuire
@@ -1662,10 +1879,142 @@ class WONDER_PT_sim(bpy.types.Panel):
         layout.operator(WONDER_OT_sim_clear.bl_idname, icon="TRASH")
 
 
+class WONDER_OT_choose_env_file(bpy.types.Operator):
+    bl_idname = "wonder.choose_env_file"
+    bl_label = "Choisir un fichier…"
+    bl_description = ("Choisit une image (HDRI .hdr / .exr, ou .jpg / .png) : elle est copiée dans "
+                      "3d_assets/environment/ pour que la page la charge. L'original n'est pas touché")
+
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH")
+    filter_glob: bpy.props.StringProperty(default=HDRI_GLOB, options={"HIDDEN"})
+    target: bpy.props.EnumProperty(items=[("env", "HDRI", ""), ("image", "Image de fond", "")])
+
+    def invoke(self, context, event):
+        if not bpy.data.filepath:
+            self.report({"ERROR"}, "Enregistre d'abord le .blend : les fichiers sont rangés à côté de lui.")
+            return {"CANCELLED"}
+        self.filter_glob = HDRI_GLOB if self.target == "env" else IMAGE_GLOB
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        if not os.path.isfile(self.filepath):
+            self.report({"ERROR"}, "Fichier introuvable")
+            return {"CANCELLED"}
+        path = copy_into_environment(self.filepath)
+        scene = context.scene
+        if self.target == "env":
+            scene.wonder_env_file = path
+            scene.wonder_env_mode = "hdri"
+        else:
+            scene.wonder_bg_image = path
+            scene.wonder_bg_mode = "image"
+        self.report({"INFO"}, f"{bpy.path.basename(path)} → {public_url(path)}")
+        return {"FINISHED"}
+
+
+class WONDER_OT_world_preview(bpy.types.Operator):
+    bl_idname = "wonder.world_preview"
+    bl_label = "Prévisualiser dans Blender"
+    bl_description = ("Construit le World « WONDER_World » d'après ces réglages et l'utilise (vue Rendu). "
+                      "Le World actuel est gardé : « Revenir au World d'avant » le remet")
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        build_preview_world(context.scene)
+        return {"FINISHED"}
+
+
+class WONDER_OT_world_restore(bpy.types.Operator):
+    bl_idname = "wonder.world_restore"
+    bl_label = "Revenir au World d'avant"
+    bl_description = "Remet le World utilisé avant la prévisualisation"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return PREVIOUS_WORLD in context.scene
+
+    def execute(self, context):
+        restore_previous_world(context.scene)
+        return {"FINISHED"}
+
+
+class WONDER_OT_env_from_world(bpy.types.Operator):
+    bl_idname = "wonder.env_from_world"
+    bl_label = "Reprendre l'HDRI du World"
+    bl_description = "Reprend l'HDRI (Environment Texture), sa force et sa rotation depuis le World actuel"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        if not bpy.data.filepath:
+            self.report({"ERROR"}, "Enregistre d'abord le .blend.")
+            return {"CANCELLED"}
+        message = read_world(context.scene)
+        if message is None:
+            self.report({"WARNING"}, "Le World actuel n'a pas d'Environment Texture avec une image.")
+            return {"CANCELLED"}
+        self.report({"INFO"}, message)
+        return {"FINISHED"}
+
+
+class WONDER_PT_environment(bpy.types.Panel):
+    bl_label = "Fond et environnement (page)"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Wonder"
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+        if bpy.data.collections.get("EXPORT") is None:
+            layout.label(text="Se règle dans scene.blend (collection EXPORT).", icon="INFO")
+            return
+
+        box = layout.box()
+        box.label(text="Éclairage d'ambiance", icon="WORLD")
+        box.prop(scene, "wonder_env_mode", expand=True)
+        if scene.wonder_env_mode == "hdri" or scene.wonder_bg_mode == "hdri":
+            row = box.row(align=True)
+            row.label(text=bpy.path.basename(scene.wonder_env_file) or "aucun HDRI", icon="IMAGE_DATA")
+            row.operator(WONDER_OT_choose_env_file.bl_idname, text="", icon="FILEBROWSER").target = "env"
+            if scene.wonder_env_file and not public_url(scene.wonder_env_file):
+                box.label(text="Hors de public/ : la page ne le trouvera pas", icon="ERROR")
+            box.operator(WONDER_OT_env_from_world.bl_idname, icon="IMPORT")
+        if scene.wonder_env_mode == "hdri":
+            box.prop(scene, "wonder_env_strength")
+            box.prop(scene, "wonder_env_rotation")
+
+        box = layout.box()
+        box.label(text="Fond de la page", icon="IMAGE_BACKGROUND")
+        box.prop(scene, "wonder_bg_mode", expand=True)
+        if scene.wonder_bg_mode in {"color", "transparent", "image"}:
+            box.prop(scene, "wonder_bg_color", text="Couleur" if scene.wonder_bg_mode == "color" else "Couleur (en attendant)")
+        if scene.wonder_bg_mode == "hdri":
+            if not scene.wonder_env_file:
+                box.label(text="Choisis un HDRI ci-dessus", icon="ERROR")
+            box.prop(scene, "wonder_bg_blur")
+            box.prop(scene, "wonder_bg_strength")
+        if scene.wonder_bg_mode == "image":
+            row = box.row(align=True)
+            row.label(text=bpy.path.basename(scene.wonder_bg_image) or "aucune image", icon="IMAGE_DATA")
+            row.operator(WONDER_OT_choose_env_file.bl_idname, text="", icon="FILEBROWSER").target = "image"
+            box.label(text="Image fixe derrière la scène 3D (comme un fond CSS)")
+        if scene.wonder_bg_mode == "transparent":
+            box.label(text="On voit le fond HTML de la page derrière la 3D")
+
+        row = layout.row(align=True)
+        row.operator(WONDER_OT_world_preview.bl_idname, icon="HIDE_OFF")
+        row.operator(WONDER_OT_world_restore.bl_idname, text="", icon="LOOP_BACK")
+        layout.label(text="Exporté avec scene.glb (Export All).")
+
+
 CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_bake_export, WONDER_PT_bake,
            WONDER_OT_decimate, WONDER_OT_undo_decimate, WONDER_PT_weight,
            WONDER_OT_reduce_texture, WONDER_OT_restore_texture, WONDER_PT_files,
            WONDER_PT_lights,
+           WONDER_OT_choose_env_file, WONDER_OT_world_preview, WONDER_OT_world_restore,
+           WONDER_OT_env_from_world, WONDER_PT_environment,
            WONDER_OT_state_define, WONDER_OT_state_frame, WONDER_OT_state_clear, WONDER_OT_state_preview,
            WONDER_OT_preview_stop, WONDER_OT_state_mode, WONDER_PT_states,
            WONDER_OT_sim_bake, WONDER_OT_sim_clear, WONDER_PT_sim)
@@ -1692,6 +2041,11 @@ def register():
     bpy.app.handlers.depsgraph_update_post.append(wonder_sync)
     # Première synchronisation dès que Blender a fini de charger (bpy.data n'est pas modifiable ici).
     bpy.app.timers.register(wonder_sync, first_interval=0.1)
+    bpy.types.Scene.wonder_bake_displacement = bpy.props.BoolProperty(
+        name="Displacement → normale", default=True,
+        description=("Le glTF n'a pas de displacement : le cuire en relief dans la normal map "
+                     "(décocher puis recuire pour revenir à la normale seule)"),
+    )
     bpy.types.Scene.wonder_bake_size = bpy.props.IntProperty(
         name="Taille (px)", default=1024, min=64, max=8192,
         description="Largeur et hauteur des textures cuites",
@@ -1699,6 +2053,40 @@ def register():
     bpy.types.Scene.wonder_tri_limit = bpy.props.IntProperty(
         name="Max triangles / objet", default=50000, min=1000, max=1000000,
         description="Au-delà, l'objet est signalé trop lourd (même limite que le contrôle du push)",
+    )
+    bpy.types.Scene.wonder_env_mode = bpy.props.EnumProperty(
+        name="Éclairage", default="none",
+        items=[("none", "Aucun", "Seules les lumières de la scène éclairent (comme jusqu'ici)"),
+               ("hdri", "HDRI", "Une image HDRI éclaire la scène et se reflète sur les matériaux")],
+    )
+    bpy.types.Scene.wonder_env_file = bpy.props.StringProperty(
+        name="HDRI", subtype="FILE_PATH", description="Fichier HDRI (dans 3d_assets/environment/)",
+    )
+    bpy.types.Scene.wonder_env_strength = bpy.props.FloatProperty(
+        name="Force", default=1.0, min=0.0, soft_max=5.0, description="Intensité de l'éclairage de l'HDRI",
+    )
+    bpy.types.Scene.wonder_env_rotation = bpy.props.FloatProperty(
+        name="Rotation", default=0.0, subtype="ANGLE", description="Rotation de l'HDRI autour de la verticale",
+    )
+    bpy.types.Scene.wonder_bg_mode = bpy.props.EnumProperty(
+        name="Fond", default="color",
+        items=[("color", "Couleur", "Une couleur unie"),
+               ("hdri", "HDRI", "L'HDRI de l'éclairage, visible derrière la scène"),
+               ("image", "Image", "Une image fixe derrière la scène (fond de page)"),
+               ("transparent", "Transparent", "Le fond HTML de la page, derrière la 3D")],
+    )
+    bpy.types.Scene.wonder_bg_color = bpy.props.FloatVectorProperty(
+        name="Couleur", subtype="COLOR_GAMMA", size=3, min=0.0, max=1.0, default=(1.0, 1.0, 1.0),
+        description="Couleur du fond (telle qu'à l'écran, comme en CSS)",
+    )
+    bpy.types.Scene.wonder_bg_image = bpy.props.StringProperty(
+        name="Image de fond", subtype="FILE_PATH", description="Image du fond de page (dans 3d_assets/environment/)",
+    )
+    bpy.types.Scene.wonder_bg_blur = bpy.props.FloatProperty(
+        name="Flou", default=0.0, min=0.0, max=1.0, description="Flou de l'HDRI en fond (0 = net)",
+    )
+    bpy.types.Scene.wonder_bg_strength = bpy.props.FloatProperty(
+        name="Luminosité du fond", default=1.0, min=0.0, soft_max=5.0, description="Luminosité de l'HDRI en fond",
     )
     bpy.types.Scene.wonder_tex_max = bpy.props.IntProperty(
         name="Texture max (px)", default=2048, min=256, max=8192,
@@ -1731,8 +2119,18 @@ def unregister():
         if getattr(bpy.types, cls.__name__, None) is not None:
             bpy.utils.unregister_class(cls)
     del bpy.types.Scene.wonder_bake_size
+    del bpy.types.Scene.wonder_bake_displacement
     del bpy.types.Scene.wonder_tri_limit
     del bpy.types.Scene.wonder_tex_max
+    del bpy.types.Scene.wonder_env_mode
+    del bpy.types.Scene.wonder_env_file
+    del bpy.types.Scene.wonder_env_strength
+    del bpy.types.Scene.wonder_env_rotation
+    del bpy.types.Scene.wonder_bg_mode
+    del bpy.types.Scene.wonder_bg_color
+    del bpy.types.Scene.wonder_bg_image
+    del bpy.types.Scene.wonder_bg_blur
+    del bpy.types.Scene.wonder_bg_strength
     del bpy.types.Scene.wonder_tex_format
     del bpy.types.Scene.wonder_sim_state
     del bpy.types.Scene.wonder_sim_mode

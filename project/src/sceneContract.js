@@ -46,6 +46,10 @@ export const framesProperty = (state) => `frames_${state}`;
 export const PLANT_CLIPS = "wonder_clips";
 export const PLANT_FPS = "wonder_fps";
 
+// Fond et éclairage d'ambiance de la page (onglet Wonder → Fond et environnement) : écrits
+// sur la collection EXPORT, ils arrivent dans les extras de la scène glTF. Voir src/environment.js.
+export const ENVIRONMENT_PROP = "wonder_environment";
+
 // Réglages de lumière que le glTF n'exporte pas : l'onglet Wonder de Blender les écrit en
 // propriétés de l'objet lumière (→ extras du nœud → userData dans three.js).
 export const LIGHT_PROPS = Object.freeze({

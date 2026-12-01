@@ -39,6 +39,7 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 | `public/models/scene.glb` | l'export, le seul fichier que charge la page | *Export All* (jamais à la main) |
 | `src/sceneContract.js` | le contrat de noms ci-dessous | rarement |
 | `src/lights.js` | lumières : Area, ombres, puissance et couleur animées | rarement |
+| `src/environment.js` | fond et éclairage d'ambiance (HDRI, couleur, image) réglés dans Blender | rarement |
 | `src/clips.js` | range les clips : états des plantes (par nom ou par images), décor en boucle | rarement |
 
 Les `.blend` sont dans `public/3d_assets/` : comme tout `public/`, ils sont servis par le site et copiés dans `dist/` au `npm run build` (téléchargeables par n'importe qui).
@@ -144,6 +145,7 @@ Le glTF n'exporte **pas** les nodes procéduraux : seulement des *Image Texture*
 - Un objet sans UV reçoit des UV automatiques (*Smart UV Project*). Un matériau partagé par plusieurs objets est cuit avec les UV du premier seulement.
 - Taille réglable dans l'onglet (1024 px par défaut). Chaque texture alourdit `scene.glb` : 3 textures 1024 px ≈ 2 à 4 Mo.
 - *Metallic*, *Emission* et *Alpha* procéduraux ne sont pas cuits.
+- **Displacement** : le glTF n'en a pas. Avec **Displacement → normale** coché (par défaut), un matériau dont la sortie *Displacement* est branchée (image ou procédural, mode *Bump* ou *True Displacement*) voit sa normale cuite **avec le relief** : normal map d'origine + displacement réunis dans une seule normal map, même si *Normal* était déjà une image ou vide. Pendant la cuisson, le displacement passe en *Bump*, puis son mode d'origine est remis. Le contour de l'objet reste lisse : c'est un relief apparent, pas de la géométrie. Décoche puis recuis pour revenir à la normale seule ; *Revenir au procédural* rebranche la normal map d'origine.
 
 ## Simulations de tissu (Cloth, Soft Body)
 
@@ -228,13 +230,24 @@ Dans une plante :
 - Dans `scene.blend`, les propriétés d'une lumière de plante ne sont pas enregistrées : elles sont recalculées à l'ouverture et à chaque changement. C'est pour ça que l'outil doit être chargé au moment de *Export All*.
 - Ce qui n'est pas repris : la taille d'Area animée, l'angle de Spot animé, les réglages fins d'ombre (douceur, *Bias*).
 
+## Fond et environnement de la page
+
+Le glTF n'exporte ni le *World* ni le fond. Ils se règlent dans **`scene.blend` → onglet Wonder → Fond et environnement (page)**, et partent avec `scene.glb` à l'*Export All* (propriété `wonder_environment` de la collection `EXPORT`, lue par `src/environment.js`).
+
+- **Éclairage d'ambiance** : *Aucun* (seules les lumières de la scène, comme jusqu'ici) ou *HDRI* : **Choisir un fichier…** (`.hdr`, `.exr`, ou `.jpg` / `.png`), **Force**, **Rotation**. **Reprendre l'HDRI du World** récupère l'HDRI, la force et la rotation du *World* actuel.
+- **Fond de la page** : *Couleur* (couleur unie), *HDRI* (l'HDRI de l'éclairage, visible, avec **Flou** et **Luminosité**), *Image* (une image fixe derrière la 3D, comme un fond CSS) ou *Transparent* (le fond HTML de la page).
+- Les fichiers choisis sont **copiés** dans `public/3d_assets/environment/` (l'original n'est pas touché) : committe-les avec `scene.blend` et `scene.glb`. Un HDRI pèse vite lourd : préfère du 2k (quelques Mo).
+- **Prévisualiser dans Blender** construit un *World* « WONDER_World » d'après ces réglages et l'utilise (vue *Rendu*) : l'HDRI éclaire, la caméra voit le fond de la page. Le *World* d'avant est gardé : la flèche retour le remet.
+- L'orientation de l'HDRI est la même dans Blender et dans la page (vérifié par un rendu dans chacun).
+- Sans réglages (ancien `scene.glb`), la page garde son fond blanc par défaut.
+
 ## Rendu : ce que le glTF ne transporte pas
 
-Le code n'ajoute **aucun mesh ni aucune lumière** de son choix (les Area sont recréées depuis Blender, voir « Lumières »). Il ne règle que trois choses que le glTF n'exporte pas, en haut de `src/App.js` :
+Le code n'ajoute **aucun mesh ni aucune lumière** de son choix (les Area sont recréées depuis Blender, voir « Lumières »). En plus du fond et de l'environnement (section précédente), il règle en haut de `src/App.js` :
 
 | Réglage | Dans la page | Pour voir pareil dans Blender |
 |---|---|---|
-| Environnement (`ENVIRONMENT_COLOR`) | blanc uniforme : fond, lumière d'ambiance et reflets | *World* → *Color* blanc, *Strength* 1 |
+| Fond par défaut (`ENVIRONMENT_COLOR`) | blanc, quand `scene.glb` n'a pas de réglages de fond | *World* → *Color* blanc |
 | Tone mapping (`TONE_MAPPING`, `EXPOSURE`) | AgX, exposition 0 | *Render Properties → Color Management* : *View Transform* AgX, *Exposure* 0 |
 | Caméra | orthographique, vue de 3/4 | — |
 
