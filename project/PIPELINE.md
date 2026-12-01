@@ -38,6 +38,7 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 | `public/3d_assets/scene.blend` | île, boutons, soleil, placement des 6 plantes (liées) | chacun, **après avoir prévenu les autres** |
 | `public/models/scene.glb` | l'export, le seul fichier que charge la page | *Export All* (jamais à la main) |
 | `src/sceneContract.js` | le contrat de noms ci-dessous | rarement |
+| `src/lights.js` | lumières : Area, ombres, puissance et couleur animées | rarement |
 
 Les `.blend` sont dans `public/3d_assets/` : comme tout `public/`, ils sont servis par le site et copiés dans `dist/` au `npm run build` (téléchargeables par n'importe qui).
 
@@ -91,7 +92,7 @@ Le bouton **Cuire la simulation** de l'onglet Wonder règle `mode_<état>` tout 
 - **Non exporté** : Geometry Nodes animés, particules, *Area lights*, caméras (la caméra est dans le code).
 - **Simulations** : *Cloth* / *Soft Body* → bouton **Cuire la simulation** de l'onglet Wonder (voir plus bas). *Rigid Body* → *Object → Rigid Body → Bake to Keyframes*, puis ranger l'action en piste NLA sous le bon nom.
 - **Faire disparaître un objet** : échelle à 0 avec une interpolation *Constant*.
-- **Lumières** : toutes viennent de `EXPORT`, le code n'en ajoute aucune. Seuls les *Sun* font des ombres. Une force de 1.8 dans Blender = 1.8 dans la page.
+- **Lumières** : toutes viennent de `EXPORT` (y compris celles des plantes), le code n'en ajoute aucune. Point, Spot, Sun et Area, ombres selon la case *Shadow* : voir « Lumières » plus bas. Une force de 1.8 dans Blender = 1.8 dans la page.
 
 ## Textures procédurales (Noise, Voronoi, ColorRamp, Bump…)
 
@@ -151,9 +152,35 @@ Un objet d'une plante (lié) s'allège dans son `plant_<couleur>.blend`, et le b
 
 Le contrôle du push affiche aussi un **avertissement** (sans bloquer) pour tout maillage de `scene.glb` au-dessus de 50 000 triangles (`MAX_TRIANGLES_PER_MESH` dans `src/sceneContract.js`).
 
+## Lumières
+
+Le glTF n'exporte que Point, Spot et Sun, sans la case *Shadow* ni les animations de puissance ou de couleur. L'onglet Wonder comble le reste **automatiquement** : à chaque changement, il recopie ces réglages en propriétés de l'objet lumière (`wonder_shadow`, `wonder_area`, `wonder_light_anim`), exportées avec lui et lues par `src/lights.js`.
+
+| Dans Blender | Dans la page |
+|---|---|
+| Point, Spot, Sun | même type, même couleur et puissance |
+| Area (Square, Rectangle) | `RectAreaLight` de même taille (échelle de l'objet comprise), couleur et puissance |
+| Area (Disk, Ellipse) | rectangle de même surface |
+| case *Shadow* | ombre pour Point, Spot et Sun. Pas d'ombre d'Area : three.js ne sait pas faire |
+| déplacement animé | comme n'importe quel objet animé |
+| puissance (*Power*) ou couleur animée dans `Plant_<couleur>_<état>` | jouée avec le clip du même nom (même s'il n'anime que la lampe) |
+
+Dans une plante :
+
+1. Dans `plant_<couleur>.blend`, la lumière est un **enfant de l'Empty `Plant_<couleur>`**, rangée dans sa collection. Sinon le push est refusé si elle est animée.
+2. Pour animer la puissance ou la couleur, insère les clés (*I* sur *Power* / *Color*) dans l'action `Plant_<couleur>_<état>` et range-la dans une piste NLA, comme pour une animation de position. L'action de l'objet et celle de la lampe peuvent être la même (slots).
+3. Enregistre, ouvre `scene.blend` (*Allow Execution* : c'est ce qui recopie les réglages), puis *Export All*.
+
+À savoir :
+
+- Le panneau **Wonder → Lumières pour three.js** liste les lumières exportées, leur ombre, leurs actions animées, et signale les problèmes.
+- Coût : une ombre de Point = 6 rendus de la scène par image. Une ombre de Spot ou de Sun = 1. Une Area n'éclaire que les matériaux *Principled* (ce que le glTF exporte).
+- Dans `scene.blend`, les propriétés d'une lumière de plante ne sont pas enregistrées : elles sont recalculées à l'ouverture et à chaque changement. C'est pour ça que l'outil doit être chargé au moment de *Export All*.
+- Ce qui n'est pas repris : la taille d'Area animée, l'angle de Spot animé, les réglages fins d'ombre (douceur, *Bias*).
+
 ## Rendu : ce que le glTF ne transporte pas
 
-Le code n'ajoute **aucun mesh ni aucune lumière**. Il ne règle que trois choses que le glTF n'exporte pas, en haut de `src/App.js` :
+Le code n'ajoute **aucun mesh ni aucune lumière** de son choix (les Area sont recréées depuis Blender, voir « Lumières »). Il ne règle que trois choses que le glTF n'exporte pas, en haut de `src/App.js` :
 
 | Réglage | Dans la page | Pour voir pareil dans Blender |
 |---|---|---|

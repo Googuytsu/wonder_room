@@ -17,6 +17,7 @@ import {
   LOOPING_STATES,
   modeProperty,
   MAX_TRIANGLES_PER_MESH,
+  LIGHT_PROPS,
 } from "../src/sceneContract.js";
 
 const arg = process.argv[2];
@@ -86,6 +87,25 @@ for (const animation of animations) {
   }
 }
 
+// --- 2 bis. Lumières animées (puissance / couleur, écrites par l'onglet Wonder) :
+// leurs pistes rejoignent le clip du même nom, donc la lumière doit être dans cette plante.
+nodes.forEach((node, index) => {
+  const perClip = node.extras?.[LIGHT_PROPS.animation];
+  if (!perClip) return;
+  for (const name of Object.keys(perClip)) {
+    const parsed = parseClipName(name);
+    if (!parsed) {
+      errors.push(`Lumière « ${node.name} » animée dans « ${name} » : nom inconnu. Attendu Plant_<couleur>_<idle|enter|active|exit>.`);
+      continue;
+    }
+    if (!clipsPerPlant[parsed.id].includes(parsed.state)) clipsPerPlant[parsed.id].push(parsed.state);
+    const root = byName.get(plantName(parsed.id));
+    if (root !== undefined && !isInside(index, root)) {
+      errors.push(`Lumière « ${node.name} » animée dans « ${name} » mais pas enfant de ${plantName(parsed.id)} : three.js ne la trouvera pas.`);
+    }
+  }
+});
+
 // --- 3. Chaque plante : au moins un clip, propriété fade valide
 for (const id of STATION_IDS) {
   const name = plantName(id);
@@ -129,7 +149,7 @@ for (const id of STATION_IDS) {
 }
 
 // --- 5. Avertissements (ne bloquent pas le push)
-if (!nodes.some((node) => node.extensions?.KHR_lights_punctual)) {
+if (!nodes.some((node) => node.extensions?.KHR_lights_punctual || node.extras?.[LIGHT_PROPS.area])) {
   warnings.push("Aucune lumière exportée (Sun dans EXPORT ? « Punctual Lights » coché ?) : seul l'environnement blanc éclairera la scène.");
 }
 // Triangles d'un maillage : 3 indices par triangle (ou 3 sommets si le maillage n'a pas d'indices).

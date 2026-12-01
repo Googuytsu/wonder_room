@@ -20,6 +20,9 @@ Poids de la géométrie : signale les objets exportés au-dessus d'une limite de
 par défaut, comme le contrôle du push). « Alléger » ajoute un Decimate réglé pour passer dessous,
 « Appliquer » l'applique pour alléger aussi le .blend.
 
+Lumières : le glTF exporte Point, Spot et Sun, mais ni les Area ni la case Shadow. L'outil les
+recopie automatiquement en propriétés de l'objet (wonder_shadow, wonder_area), que la page lit.
+
 Utilisation : barre latérale de la vue 3D (N) → onglet « Wonder ».
 Chargé automatiquement par scene.blend, ou : Text Editor → Open → ce fichier → Run Script.
 Peut aussi s'installer comme add-on : Preferences → Add-ons → Install from Disk.
@@ -34,6 +37,7 @@ bl_info = {
 }
 
 import json
+import math
 import os
 
 import bpy
@@ -343,6 +347,144 @@ def decimate(context, obj, limit):
     return mod.ratio
 
 
+# --- Lumières : ce que le glTF n'exporte pas -------------------------------------------------
+# Le glTF exporte Point, Spot et Sun, mais ni les Area ni la case Shadow. On recopie ces réglages
+# en propriétés personnalisées de l'objet lumière : elles partent dans les extras du nœud, et
+# App.js les lit (wonder_shadow → ombres, wonder_area → RectAreaLight). La copie est automatique
+# à chaque changement (handler ci-dessous), tant que l'outil est chargé.
+
+LIGHT_SHADOW = "wonder_shadow"
+LIGHT_AREA = "wonder_area"
+LIGHT_ANIM = "wonder_light_anim"
+
+
+def area_settings(obj):
+    """Taille (échelle de l'objet comprise), couleur et intensité three.js d'une Area light."""
+    light = obj.data
+    sx, sy, _ = obj.matrix_world.to_scale()
+    rectangle = light.shape in {"RECTANGLE", "ELLIPSE"}
+    width = light.size * sx
+    height = (light.size_y if rectangle else light.size) * sy
+    if light.shape in {"DISK", "ELLIPSE"}:
+        # three.js n'a que des rectangles : on garde la même surface (π·r² = côté²).
+        k = math.sqrt(math.pi) / 2
+        width, height = width * k, height * k
+    # Comme le reste de l'export (éclairage « Standard ») : puissance en W → intensité sans 683.
+    # Une surface qui émet d'un côté : puissance = intensité × surface × π.
+    intensity = light.energy / (math.pi * max(width * height, 1e-6))
+    return {
+        "width": round(width, 5),
+        "height": round(height, 5),
+        "color": [round(c, 5) for c in light.color],
+        "intensity": round(intensity, 5),
+    }
+
+
+def three_intensity(obj, energy):
+    """Puissance Blender (W) → intensité three.js, comme l'export « Standard » (sans le facteur 683)."""
+    light = obj.data
+    if light.type == "SUN":
+        return energy  # W/m² → lux
+    if light.type == "AREA":
+        area = area_settings(obj)
+        return energy / (math.pi * max(area["width"] * area["height"], 1e-6))
+    return energy / (4 * math.pi)  # Point et Spot : W → candela
+
+
+def light_actions(light):
+    """[(action, slot)] qui animent les réglages de la lampe : action active et pistes NLA."""
+    ad = light.animation_data
+    if not ad:
+        return []
+    found = [(ad.action, ad.action_slot)] if ad.action else []
+    for track in ad.nla_tracks:
+        found += [(s.action, s.action_slot) for s in track.strips if s.action]
+    return found
+
+
+def light_animation(obj):
+    """Puissance et couleur animées, échantillonnées à chaque image, par action :
+    {"Plant_red_active": {"times": [s…], "intensity": [...], "color": [r, g, b, r, g, b…]}}.
+    Le glTF ne les exporte pas pour three.js ; App.js les ajoute au clip du même nom.
+    """
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    result = {}
+    for action, slot in light_actions(obj.data):
+        bag = anim_utils.action_get_channelbag_for_slot(action, slot) if slot else None
+        if not bag:
+            continue
+        energy = bag.fcurves.find("energy")
+        color = [bag.fcurves.find("color", index=i) for i in range(3)]
+        if not energy and not any(color):
+            continue
+        start, end = (int(round(f)) for f in action.frame_range)
+        frames = range(start, end + 1)
+        track = {"times": [round((f - start) / fps, 5) for f in frames]}
+        if energy:
+            track["intensity"] = [round(three_intensity(obj, energy.evaluate(f)), 5) for f in frames]
+        if any(color):
+            track["color"] = [round(fc.evaluate(f) if fc else obj.data.color[i], 5)
+                              for f in frames for i, fc in enumerate(color)]
+        result[action.name] = track
+    return result
+
+
+def plain(value):
+    """Une propriété personnalisée en valeur Python ordinaire (pour comparer)."""
+    if hasattr(value, "to_dict"):
+        return value.to_dict()
+    if hasattr(value, "to_list"):
+        return value.to_list()
+    return value
+
+
+def deep_plain(value):
+    value = plain(value)
+    if isinstance(value, dict):
+        return {k: deep_plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [deep_plain(v) for v in value]
+    return value
+
+
+def sync_light(obj):
+    """Écrit wonder_shadow / wonder_area sur l'objet lumière, seulement si ça a changé.
+
+    Une lumière d'une plante est, dans scene.blend, une override : ses propriétés s'écrivent sur
+    l'override (enregistrée dans scene.blend), à partir des réglages lus dans le fichier de la plante.
+    """
+    if obj.type != "LIGHT" or obj.library is not None:  # lié sans override : lecture seule
+        return False
+    wanted = {LIGHT_SHADOW: bool(obj.data.use_shadow)}
+    if obj.data.type == "AREA":
+        wanted[LIGHT_AREA] = area_settings(obj)
+    animation = light_animation(obj)
+    if animation:
+        wanted[LIGHT_ANIM] = animation
+    changed = False
+    for key, value in wanted.items():
+        if deep_plain(obj.get(key)) != value:
+            obj[key] = value
+            changed = True
+    for key in (LIGHT_AREA, LIGHT_ANIM):  # n'est plus une Area, n'est plus animée
+        if key in obj and key not in wanted:
+            del obj[key]
+            changed = True
+    return changed
+
+
+def sync_lights(*_args):
+    """Handler (après chaque changement) et timer : synchronise toutes les lumières."""
+    screen = bpy.context.screen
+    if screen and screen.is_animation_playing:
+        return None  # pendant la lecture, les valeurs animées changent à chaque image : on attend
+    for obj in bpy.data.objects:
+        if obj.type == "LIGHT":
+            sync_light(obj)
+    return None  # pour bpy.app.timers : ne pas relancer
+
+
 # --- Simulation de tissu → shape keys ------------------------------------------------------
 
 def sim_modifier(obj):
@@ -573,8 +715,9 @@ class WONDER_OT_bake_export(bpy.types.Operator):
         result = bpy.ops.wonder.bake_textures()
         if "FINISHED" not in result:
             return {"CANCELLED"}
+        sync_lights()
         export = bpy.data.collections["EXPORT"]
-        layer = context.view_layer.layer_collection.children.get("EXPORT")
+        layer =context.view_layer.layer_collection.children.get("EXPORT")
         if layer:
             context.view_layer.active_layer_collection = layer
         with context.temp_override(collection=export):
@@ -719,6 +862,50 @@ class WONDER_PT_weight(bpy.types.Panel):
             col.operator(WONDER_OT_purge.bl_idname, icon="TRASH")
 
 
+class WONDER_PT_lights(bpy.types.Panel):
+    bl_label = "Lumières pour three.js"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Wonder"
+
+    ICONS = {"POINT": "LIGHT_POINT", "SUN": "LIGHT_SUN", "SPOT": "LIGHT_SPOT", "AREA": "LIGHT_AREA"}
+
+    def draw(self, context):
+        layout = self.layout
+        col = bpy.data.collections.get("EXPORT")
+        lights = [o for o in (col.all_objects if col else context.scene.objects) if o.type == "LIGHT"]
+        if not lights:
+            layout.label(text="Aucune lumière dans EXPORT", icon="ERROR")
+            return
+        box = layout.column(align=True)
+        for obj in lights:
+            light = obj.data
+            if obj.library is not None:
+                box.label(text=f"{obj.name} : liée sans override, réglages non exportés", icon="ERROR")
+                continue
+            shadow = "ombre" if light.use_shadow else "sans ombre"
+            if light.library:
+                box.label(text=f"{obj.name} ← {bpy.path.basename(light.library.filepath)}", icon="LINKED")
+            if light.type == "AREA":
+                area = obj.get(LIGHT_AREA)
+                size = f"{area['width']:.2f} × {area['height']:.2f} m" if area else "?"
+                box.label(text=f"{obj.name} : Area {size}", icon=self.ICONS["AREA"])
+                if light.use_shadow:
+                    box.label(text="   ombre ignorée (three.js n'en fait pas pour les Area)", icon="INFO")
+                if light.shape in {"DISK", "ELLIPSE"}:
+                    box.label(text="   Disk/Ellipse → rectangle de même surface", icon="INFO")
+            else:
+                box.label(text=f"{obj.name} : {light.type.title()}, {shadow}", icon=self.ICONS.get(light.type, "LIGHT"))
+            animation = obj.get(LIGHT_ANIM)
+            if animation:
+                box.label(text=f"   animée (puissance/couleur) : {', '.join(animation.keys())}", icon="ACTION")
+                strangers = [name for name in animation.keys() if not (plant_root(obj) and name.startswith(plant_root(obj).name + "_"))]
+                if strangers:
+                    box.label(text="   doit être enfant de l'Empty Plant_<couleur> de ces actions !", icon="ERROR")
+        if any(o.data.type == "POINT" and o.data.use_shadow for o in lights):
+            layout.label(text="Ombre de Point = 6 rendus par image : à limiter", icon="INFO")
+
+
 class WONDER_OT_sim_bake(bpy.types.Operator):
     bl_idname = "wonder.bake_simulation"
     bl_label = "Cuire la simulation"
@@ -796,7 +983,14 @@ class WONDER_PT_sim(bpy.types.Panel):
 
 CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_bake_export, WONDER_PT_bake,
            WONDER_OT_decimate, WONDER_OT_apply_decimate, WONDER_OT_purge, WONDER_PT_weight,
-           WONDER_OT_sim_bake, WONDER_OT_sim_clear, WONDER_PT_sim)
+           WONDER_PT_lights, WONDER_OT_sim_bake, WONDER_OT_sim_clear, WONDER_PT_sim)
+
+
+def remove_handler():
+    # Par le nom : une version précédente de l'outil (rechargée) a une autre fonction du même nom.
+    handlers = bpy.app.handlers.depsgraph_update_post
+    for handler in [h for h in handlers if getattr(h, "__name__", "") == sync_lights.__name__]:
+        handlers.remove(handler)
 
 
 def register():
@@ -805,7 +999,13 @@ def register():
         old = getattr(bpy.types, cls.__name__, None)
         if old is not None:
             bpy.utils.unregister_class(old)
+        if getattr(cls, "is_registered", False):  # register() appelé deux fois par le même module
+            bpy.utils.unregister_class(cls)
         bpy.utils.register_class(cls)
+    remove_handler()
+    bpy.app.handlers.depsgraph_update_post.append(sync_lights)
+    # Première synchronisation dès que Blender a fini de charger (bpy.data n'est pas modifiable ici).
+    bpy.app.timers.register(sync_lights, first_interval=0.1)
     bpy.types.Scene.wonder_bake_size = bpy.props.IntProperty(
         name="Taille (px)", default=1024, min=64, max=8192,
         description="Largeur et hauteur des textures cuites",
@@ -830,6 +1030,7 @@ def register():
 
 
 def unregister():
+    remove_handler()
     for cls in reversed(CLASSES):
         if getattr(bpy.types, cls.__name__, None) is not None:
             bpy.utils.unregister_class(cls)

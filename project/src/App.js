@@ -4,6 +4,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import Button3D from "./Button3D.js";
 import Plant from "./Plant.js";
 import RemoteControl from "./RemoteControl.js";
+import { prepareLights, addLightTracks } from "./lights.js";
 import {
   MODEL_URL,
   STATION_IDS,
@@ -12,8 +13,9 @@ import {
   parseClipName,
 } from "./sceneContract.js";
 
-// Tout ce qui se voit vient de scene.glb (donc de Blender). Le code n'ajoute AUCUN mesh
-// ni AUCUNE lumière. Il ne règle que ce que le glTF ne transporte pas :
+// Tout ce qui se voit vient de scene.glb (donc de Blender). Le code n'ajoute AUCUN mesh ni
+// AUCUNE lumière de son choix (les Area de Blender sont recréées à l'identique, voir lights.js).
+// Il ne règle que ce que le glTF ne transporte pas :
 
 // Environnement (le « World » de Blender, que le glTF n'exporte pas) : blanc uniforme pour l'instant.
 // Il sert de fond, de lumière d'ambiance et de reflet. Blender : World blanc, force 1.
@@ -66,8 +68,8 @@ export default class App {
     this.createStations();
     this.setupShadows();
     this.createButtons();
+    this.setupLights(); // avant les animations : les lumières animées ajoutent des pistes aux clips
     this.createAnimations();
-    this.setupLights();
     this.createRemoteControl();
     this.setupButtonEvents();
   }
@@ -192,28 +194,14 @@ export default class App {
     }
   }
 
-  // Les lumières sont celles de scene.blend. Le code ne fait que régler leurs ombres
-  // (le glTF n'exporte pas les réglages d'ombre de Blender).
+  // Les lumières sont celles de scene.blend et des plantes (voir lights.js) : Point, Spot, Sun,
+  // Area, leurs ombres, et leur puissance / couleur animées dans les clips des plantes.
   setupLights() {
-    const lights = [];
-    this.model.traverse((object) => {
-      if (object.isLight) lights.push(object);
-    });
+    const { lights, animated } = prepareLights(this.model);
     if (lights.length === 0) {
       console.warn(`Aucune lumière dans ${MODEL_URL} : seul l'environnement éclaire la scène. Ajoute un Sun à la collection EXPORT.`);
     }
-
-    for (const light of lights) {
-      // Ombres seulement pour les Sun : celles des Point lights demandent 6 rendus par image.
-      if (!light.isDirectionalLight) continue;
-      light.castShadow = true;
-      light.shadow.mapSize.set(2048, 2048);
-      light.shadow.camera.left = -8;
-      light.shadow.camera.right = 8;
-      light.shadow.camera.top = 8;
-      light.shadow.camera.bottom = -8;
-      light.shadow.radius = 4;
-    }
+    addLightTracks(this.clips, animated);
   }
 
   createRemoteControl() {

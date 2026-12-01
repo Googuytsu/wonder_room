@@ -37,6 +37,14 @@ export const PLANT_DEFAULTS = Object.freeze({
   mode_active: "repeat",
 });
 
+// Réglages de lumière que le glTF n'exporte pas : l'onglet Wonder de Blender les écrit en
+// propriétés de l'objet lumière (→ extras du nœud → userData dans three.js).
+export const LIGHT_PROPS = Object.freeze({
+  shadow: "wonder_shadow", // case Shadow de la lampe (true / false)
+  area: "wonder_area", // Area light : { width, height, color: [r, g, b], intensity }
+  animation: "wonder_light_anim", // { "Plant_red_active": { times, intensity?, color? } }
+});
+
 // Au-delà, un maillage est signalé trop lourd au push (sans le bloquer). Même valeur par défaut
 // que « Max triangles / objet » dans l'onglet Wonder de Blender (tools/wonder_bake.py).
 export const MAX_TRIANGLES_PER_MESH = 50000;
