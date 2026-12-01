@@ -1289,6 +1289,50 @@ class WONDER_OT_restore(bpy.types.Operator):
         return {"FINISHED"}
 
 
+# Chemin d'export du projet : public/models/scene.glb (ce que la page charge, MODEL_URL), écrit
+# RELATIF à scene.blend pour marcher sur toutes les machines. Un chemin absolu (choisi dans le
+# navigateur de fichiers sans « Relative Path ») pointe vers l'ordinateur de quelqu'un d'autre.
+EXPORT_PATH = "//../models/scene.glb"
+
+
+def export_path_ok(path):
+    """Vrai si `path` est relatif au .blend et tombe sur public/models/scene.glb à côté de lui."""
+    same = lambda p: os.path.normcase(os.path.normpath(bpy.path.abspath(p)))
+    return path.startswith("//") and same(path) == same(EXPORT_PATH)
+
+
+def wrong_export_paths(col):
+    """Chemins des exporteurs de la collection qui n'écrivent pas public/models/scene.glb."""
+    return [e.export_properties.filepath for e in col.exporters if not export_path_ok(e.export_properties.filepath)]
+
+
+def fix_export_paths(col):
+    """Remet le chemin du projet sur les exporteurs fautifs. Renvoie les anciens chemins."""
+    old = []
+    for exporter in col.exporters:
+        if not export_path_ok(exporter.export_properties.filepath):
+            old.append(exporter.export_properties.filepath)
+            exporter.export_properties.filepath = EXPORT_PATH
+    return old
+
+
+class WONDER_OT_fix_export_path(bpy.types.Operator):
+    bl_idname = "wonder.fix_export_path"
+    bl_label = "Remettre le chemin du projet"
+    bl_description = ("Fait écrire Export All dans public/models/scene.glb (chemin relatif à scene.blend, "
+                      "valable sur toutes les machines). Annulable avec Ctrl+Z")
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        col = bpy.data.collections.get("EXPORT")
+        old = fix_export_paths(col) if col else []
+        for path in old:
+            self.report({"INFO"}, f"Chemin d'export : {path} → {EXPORT_PATH}")
+        if old:
+            self.report({"INFO"}, "Enregistre scene.blend pour garder ce chemin.")
+        return {"FINISHED"}
+
+
 class WONDER_OT_bake_export(bpy.types.Operator):
     bl_idname = "wonder.bake_and_export"
     bl_label = "Cuire + Export All"
@@ -1306,6 +1350,9 @@ class WONDER_OT_bake_export(bpy.types.Operator):
             return {"CANCELLED"}
         wonder_sync()
         export = bpy.data.collections["EXPORT"]
+        # Un chemin d'export d'une autre machine ou vers un autre fichier : la page ne verrait rien.
+        for path in fix_export_paths(export):
+            self.report({"WARNING"}, f"Chemin d'export corrigé : {path} → {EXPORT_PATH} (enregistre scene.blend pour le garder)")
         layer =context.view_layer.layer_collection.children.get("EXPORT")
         if layer:
             context.view_layer.active_layer_collection = layer
@@ -1348,7 +1395,15 @@ class WONDER_PT_bake(bpy.types.Panel):
         row.operator(WONDER_OT_bake.bl_idname, text="", icon="FILE_REFRESH").force = True  # tout recuire
         layout.label(text="Inchangé depuis la dernière cuisson = sauté. ⟳ : tout recuire.")
         layout.operator(WONDER_OT_restore.bl_idname, icon="NODETREE")
-        if bpy.data.collections.get("EXPORT"):
+        col = bpy.data.collections.get("EXPORT")
+        if col:
+            wrong = wrong_export_paths(col)
+            if wrong:
+                box = layout.box()
+                box.label(text="Export All n'écrit pas public/models/scene.glb :", icon="ERROR")
+                for path in wrong:
+                    box.label(text=f"   {path[-60:]}")
+                box.operator(WONDER_OT_fix_export_path.bl_idname, icon="FILE_REFRESH")
             layout.operator(WONDER_OT_bake_export.bl_idname, icon="EXPORT")
 
 
@@ -2009,7 +2064,7 @@ class WONDER_PT_environment(bpy.types.Panel):
         layout.label(text="Exporté avec scene.glb (Export All).")
 
 
-CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_bake_export, WONDER_PT_bake,
+CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_fix_export_path, WONDER_OT_bake_export, WONDER_PT_bake,
            WONDER_OT_decimate, WONDER_OT_undo_decimate, WONDER_PT_weight,
            WONDER_OT_reduce_texture, WONDER_OT_restore_texture, WONDER_PT_files,
            WONDER_PT_lights,
