@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PLANT_DEFAULTS } from "./sceneContract.js";
+import { PLANT_DEFAULTS, LOOPING_STATES, modeProperty } from "./sceneContract.js";
 
 /**
  * Une plante venue de scene.glb, pilotée comme une petite machine à états.
@@ -34,9 +34,15 @@ export default class Plant {
     this.actions = {};
     for (const [state, clip] of Object.entries(clips)) {
       const action = this.mixer.clipAction(clip);
-      if (state === "enter" || state === "exit") {
+      // enter et exit : une fois. idle et active : selon mode_idle / mode_active (réglés dans Blender).
+      const mode = LOOPING_STATES.includes(state)
+        ? root.userData[modeProperty(state)] ?? PLANT_DEFAULTS[modeProperty(state)]
+        : "hold";
+      if (mode === "hold") {
         action.setLoop(THREE.LoopOnce, 1);
         action.clampWhenFinished = true; // rester sur la dernière image au lieu de revenir au début
+      } else if (mode === "pingpong") {
+        action.setLoop(THREE.LoopPingPong, Infinity); // aller, retour, aller…
       } else {
         action.setLoop(THREE.LoopRepeat, Infinity);
       }

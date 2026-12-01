@@ -49,17 +49,26 @@ Tout autre objet de la collection `EXPORT` (île, décor…) est libre : il appa
 | Nom | Quoi |
 |---|---|
 | `Button_<couleur>` | un bouton : **un seul mesh, un seul matériau, à lui seul** (le survol change sa couleur) |
-| `Plant_<couleur>` | l'Empty racine d'une plante ; propriété `fade` = durée des fondus (s) |
+| `Plant_<couleur>` | l'Empty racine d'une plante ; propriétés `fade`, `mode_idle`, `mode_active` (voir ci-dessous) |
 | `Plant_<couleur>_<état>` | une action (= un clip) de la plante, voir les états ci-dessous |
 
 `<couleur>` = `orange`, `pink`, `green`, `black`, `blue`, `red`.
 
 | État | Quand il joue | S'il n'existe pas |
 |---|---|---|
-| `idle` | en boucle quand personne n'appuie | pose de repos immobile |
-| `enter` | une fois, à l'appui | on passe à `active` |
-| `active` | en boucle tant que le bouton est enfoncé | figé sur la dernière image de `enter` |
+| `idle` | en continu quand personne n'appuie (fin réglée par `mode_idle`) | pose de repos immobile |
+| `enter` | une fois, à l'appui, puis reste sur sa dernière image | on passe à `active` |
+| `active` | en continu tant que le bouton est enfoncé (fin réglée par `mode_active`) | figé sur la dernière image de `enter` |
 | `exit` | une fois, au relâchement, puis retour à `idle` | retour direct à `idle` |
+
+Propriétés personnalisées de l'Empty `Plant_<couleur>` (*Object Properties → Custom Properties*), toutes optionnelles :
+
+| Propriété | Valeurs | Par défaut |
+|---|---|---|
+| `fade` | durée des fondus entre deux états, en secondes | `0.3` |
+| `mode_idle`, `mode_active` | `repeat` (boucle) · `hold` (une fois, reste sur la dernière image) · `pingpong` (aller-retour) | `repeat` |
+
+Le bouton **Cuire la simulation** de l'onglet Wonder règle `mode_<état>` tout seul (réglage « Fin »). Le contrôle avant push refuse toute autre valeur.
 
 ## Règles Blender
 
@@ -107,7 +116,7 @@ Le glTF n'exporte **pas** les nodes procéduraux : seulement des *Image Texture*
 Le glTF n'exporte pas non plus le cache d'une simulation : sans cuisson, le tissu arrive figé dans sa forme de départ. Le panneau **Simulation de tissu** de l'onglet Wonder le transforme en *shape keys*, que le glTF exporte et que three.js joue comme n'importe quel clip.
 
 1. Dans `plant_<couleur>.blend`, règle la simulation : modifier *Cloth*, objets *Collision*, plage d'images dans *Physics → Cache*.
-2. Sélectionne l'objet tissu. Dans l'onglet **Wonder → Simulation de tissu**, choisis l'**état** (`idle`, `enter`, `active` ou `exit`) et **1 image sur N**.
+2. Sélectionne l'objet tissu. Dans l'onglet **Wonder → Simulation de tissu**, choisis l'**état** (`idle`, `enter`, `active` ou `exit`), la **Fin** pour `idle` / `active` (*S'arrêter sur la dernière image*, *Aller-retour* ou *Boucler* : écrit dans `mode_<état>` sur l'Empty) et **1 image sur N**.
 3. **Cuire la simulation** : la simulation est rejouée, la forme du tissu est capturée toutes les N images en shape keys `sim_…`, animées en fondu dans l'action `Plant_<couleur>_<état>` (rangée en piste NLA), et le modifier *Cloth* est désactivé.
 4. Pour modifier la simulation : **Supprimer la cuisson** (le *Cloth* se réactive), modifier, puis recuire.
 5. Enregistre, puis *Export All* dans `scene.blend`.
@@ -118,6 +127,14 @@ Le glTF n'exporte pas non plus le cache d'une simulation : sans cuisson, le tiss
 - Si l'action existe déjà (ex. une tige qui tourne en `active`), le tissu **s'y ajoute** : un seul clip anime les deux.
 - **Poids** : chaque image capturée stocke une copie de tous les sommets. Garde un tissu léger, augmente « 1 image sur N » (2 ou 3), et mets le tissu en *Shade Smooth* : en *Shade Flat*, le glTF duplique les sommets à chaque face (441 sommets dans Blender → 1 600 dans le glb).
 - Les modifiers placés **avant** le *Cloth* qui changent le nombre de sommets (ex. *Subdivision*) doivent être appliqués avant de cuire. Ceux placés **après** sont ignorés pendant la capture.
+
+### On cuit dans le fichier de la plante, pas dans `scene.blend`
+
+- **C'est obligatoire** : dans `scene.blend`, les plantes sont liées, donc en lecture seule. Le bouton refuse (« est lié depuis un autre fichier »).
+- **Et c'est ce qui garde `scene.blend` léger** : il ne contient qu'un lien vers la plante, jamais ses shape keys. Vérifié : une plante de 196 Ko avec un tissu cuit (21 shape keys), liée dans une scène de 85 Ko, et l'export depuis la scène récupère bien le tissu et la tige dans le même clip.
+- `scene.glb`, lui, contient toutes les formes du tissu (la page en a besoin) : c'est son poids qu'il faut surveiller.
+- Après une cuisson, **inutile d'enregistrer `scene.blend`** : ouvre-le, *Export All*, puis committe `plant_<couleur>.blend` et `scene.glb`.
+- L'onglet Wonder est disponible dans un fichier de plante si tu as ouvert `scene.blend` avant dans la même fenêtre, si l'outil est installé comme add-on (*Preferences → Add-ons → Install from Disk* → `tools/wonder_bake.py`, à refaire quand l'outil change), ou après *Text Editor → Open* → `tools/wonder_bake.py` → *Run Script*.
 
 ## Rendu : ce que le glTF ne transporte pas
 

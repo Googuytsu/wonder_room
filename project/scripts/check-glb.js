@@ -13,6 +13,9 @@ import {
   plantName,
   buttonName,
   parseClipName,
+  LOOP_MODES,
+  LOOPING_STATES,
+  modeProperty,
 } from "../src/sceneContract.js";
 
 const arg = process.argv[2];
@@ -93,6 +96,12 @@ for (const id of STATION_IDS) {
   const fade = nodes[index].extras?.fade;
   if (fade !== undefined && !(typeof fade === "number" && fade >= 0)) {
     errors.push(`« ${name} » : la propriété fade doit être un nombre ≥ 0 (reçu : ${JSON.stringify(fade)}).`);
+  }
+  for (const state of LOOPING_STATES) {
+    const mode = nodes[index].extras?.[modeProperty(state)];
+    if (mode !== undefined && !LOOP_MODES.includes(mode)) {
+      errors.push(`« ${name} » : ${modeProperty(state)} doit valoir ${LOOP_MODES.join(", ")} (reçu : ${JSON.stringify(mode)}).`);
+    }
   }
 }
 

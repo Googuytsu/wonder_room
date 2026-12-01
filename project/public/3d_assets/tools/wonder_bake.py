@@ -49,6 +49,13 @@ PASSES = {
 SIM_TYPES = {"CLOTH", "SOFT_BODY"}  # modifiers de simulation qu'on sait cuire en shape keys
 SIM_PREFIX = "sim_"                  # shape keys créées par l'outil : sim_0001, sim_0003…
 STATES = ("idle", "enter", "active", "exit")
+LOOPING_STATES = ("idle", "active")  # états qui tournent en continu : leur fin est réglable
+# Comment se termine idle / active dans la page (propriété mode_<état> de l'Empty, lue par Plant.js).
+LOOP_MODES = (
+    ("hold", "S'arrêter sur la dernière image", "Joue une fois et reste sur la dernière image"),
+    ("pingpong", "Aller-retour", "Va jusqu'au bout, revient en arrière, et recommence"),
+    ("repeat", "Boucler", "Recommence au début (saut visible si la fin ne ressemble pas au début)"),
+)
 
 
 # --- Analyse des matériaux ---------------------------------------------------------------
@@ -333,7 +340,19 @@ def clear_sim(obj):
     return removed
 
 
-def bake_sim(context, obj, state, step):
+def set_loop_mode(root, state, mode):
+    """Écrit mode_<état> sur l'Empty de la plante (exporté en extras, lu par Plant.js)."""
+    if state not in LOOPING_STATES or not is_local(root):
+        return None
+    prop = f"mode_{state}"
+    root[prop] = mode
+    root.id_properties_ui(prop).update(
+        description="Fin du clip dans la page : hold (reste sur la dernière image), pingpong (aller-retour), repeat (boucle)"
+    )
+    return f"{root.name}.{prop} = {mode}"
+
+
+def bake_sim(context, obj, state, step, mode="hold"):
     """Capture la simulation en shape keys et les anime dans l'action Plant_<couleur>_<état>."""
     scene = context.scene
     sim = sim_modifier(obj)
@@ -426,7 +445,9 @@ def bake_sim(context, obj, state, step):
     strip.action_slot = slot
     track.mute = True
     ad.action = None
-    return f"{obj.name} : {len(blocks)} shape keys (images {start} à {end}, pas de {step}) → {action.name}"
+    loop = set_loop_mode(root, state, mode)
+    return (f"{obj.name} : {len(blocks)} shape keys (images {start} à {end}, pas de {step}) → {action.name}"
+            + (f" ; {loop}" if loop else ""))
 
 
 # --- Interface -----------------------------------------------------------------------------
@@ -539,7 +560,8 @@ class WONDER_OT_sim_bake(bpy.types.Operator):
             bpy.ops.object.mode_set(mode="OBJECT")
         scene = context.scene
         try:
-            message = bake_sim(context, context.active_object, scene.wonder_sim_state, scene.wonder_sim_step)
+            message = bake_sim(context, context.active_object, scene.wonder_sim_state, scene.wonder_sim_step,
+                               scene.wonder_sim_mode)
         except RuntimeError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
@@ -588,6 +610,10 @@ class WONDER_PT_sim(bpy.types.Panel):
         if baked:
             col.label(text=f"Cuit : {baked} shape keys", icon="SHAPEKEY_DATA")
         layout.prop(context.scene, "wonder_sim_state")
+        if context.scene.wonder_sim_state in LOOPING_STATES:
+            layout.prop(context.scene, "wonder_sim_mode")
+        else:
+            layout.label(text="enter / exit : une fois, reste sur la dernière image")
         layout.prop(context.scene, "wonder_sim_step")
         layout.operator(WONDER_OT_sim_bake.bl_idname, icon="RENDER_ANIMATION")
         layout.operator(WONDER_OT_sim_clear.bl_idname, icon="TRASH")
@@ -613,6 +639,10 @@ def register():
         items=[(s, s, f"Le tissu joue dans l'action Plant_<couleur>_{s}") for s in STATES],
         description="Dans quel état de la plante la simulation doit jouer",
     )
+    bpy.types.Scene.wonder_sim_mode = bpy.props.EnumProperty(
+        name="Fin", default="hold", items=LOOP_MODES,
+        description="Comment se termine le clip (idle ou active) dans la page",
+    )
     bpy.types.Scene.wonder_sim_step = bpy.props.IntProperty(
         name="1 image sur", default=2, min=1, max=10,
         description="Capturer une image sur N : plus N est grand, plus le glb est léger (et le mouvement moins précis)",
@@ -625,6 +655,7 @@ def unregister():
             bpy.utils.unregister_class(cls)
     del bpy.types.Scene.wonder_bake_size
     del bpy.types.Scene.wonder_sim_state
+    del bpy.types.Scene.wonder_sim_mode
     del bpy.types.Scene.wonder_sim_step
 
 

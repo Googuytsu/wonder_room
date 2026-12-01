@@ -20,10 +20,21 @@ export const STATION_IDS = Object.freeze(["orange", "pink", "green", "black", "b
 //   exit   : une fois, au relâchement, puis retour à idle
 export const STATES = Object.freeze(["idle", "enter", "active", "exit"]);
 
+// Comment se termine un clip qui tourne en continu (idle, active), réglable par plante :
+//   repeat   : recommence au début (boucle)
+//   hold     : joue une fois et reste sur la dernière image
+//   pingpong : va jusqu'au bout, revient en arrière, et recommence
+// (enter et exit jouent toujours une fois et restent sur leur dernière image.)
+export const LOOP_MODES = Object.freeze(["repeat", "hold", "pingpong"]);
+export const LOOPING_STATES = Object.freeze(["idle", "active"]);
+export const modeProperty = (state) => `mode_${state}`; // propriété sur l'Empty : mode_idle, mode_active
+
 // Valeurs utilisées quand l'Empty Plant_<id> n'a pas la propriété personnalisée
 // (dans three.js, les propriétés personnalisées de Blender arrivent dans object.userData).
 export const PLANT_DEFAULTS = Object.freeze({
   fade: 0.3, // durée du fondu entre deux états, en secondes
+  mode_idle: "repeat",
+  mode_active: "repeat",
 });
 
 // Fabriques de noms : un seul endroit où le format est écrit.
