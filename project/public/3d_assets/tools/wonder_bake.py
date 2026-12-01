@@ -16,6 +16,10 @@ simulation » capture la forme du tissu toutes les N images en shape keys, les a
 l'action Plant_<couleur>_<état> (rangée en piste NLA) et désactive le modifier. « Supprimer la
 cuisson » retire ces shape keys et réactive le modifier pour modifier la simulation.
 
+Poids de la géométrie : signale les objets exportés au-dessus d'une limite de triangles (50 000
+par défaut, comme le contrôle du push). « Alléger » ajoute un Decimate réglé pour passer dessous,
+« Appliquer » l'applique pour alléger aussi le .blend.
+
 Utilisation : barre latérale de la vue 3D (N) → onglet « Wonder ».
 Chargé automatiquement par scene.blend, ou : Text Editor → Open → ce fichier → Run Script.
 Peut aussi s'installer comme add-on : Preferences → Add-ons → Install from Disk.
@@ -274,6 +278,71 @@ def bake_scene(context, size):
     return done, skipped
 
 
+# --- Poids de la géométrie -----------------------------------------------------------------
+# Un maillage très dense alourdit tout : le .blend et le glb (push lents), le chargement de la
+# page et l'affichage. On compte les triangles tels qu'exportés (modifiers compris).
+
+DECIMATE = PREFIX + "decimate"  # modifier Decimate ajouté par « Alléger »
+
+
+def export_meshes(scene):
+    """Les objets maillés exportés : ceux de la collection EXPORT (ou toute la scène sans elle)."""
+    col = bpy.data.collections.get("EXPORT")
+    return [o for o in (col.all_objects if col else scene.objects) if o.type == "MESH"]
+
+
+def triangle_count(mesh):
+    return len(mesh.loops) - 2 * len(mesh.polygons)  # un polygone à n côtés = n - 2 triangles
+
+
+def fmt(n):
+    return f"{n:,}".replace(",", " ")
+
+
+def weight_report(context, limit):
+    """Analyse du poids. Renvoie un dict :
+      total   : triangles exportés au total ;
+      heavy   : [(objet, triangles exportés)] au-dessus de la limite, du plus lourd au plus léger ;
+      to_apply: [(objet, triangles du maillage d'origine)] allégés par un Decimate pas encore appliqué
+                (le glb est léger, mais le .blend garde le maillage lourd) ;
+      orphans : [(maillage, triangles)] lourds et utilisés par aucun objet (gardés dans le .blend).
+    """
+    depsgraph = context.evaluated_depsgraph_get()
+    total, heavy, to_apply = 0, [], []
+    for obj in export_meshes(context.scene):
+        count = triangle_count(obj.evaluated_get(depsgraph).data)
+        total += count
+        if count > limit:
+            heavy.append((obj, count))
+        elif obj.modifiers.get(DECIMATE) and triangle_count(obj.data) > limit:
+            to_apply.append((obj, triangle_count(obj.data)))
+    orphans = [(m, triangle_count(m)) for m in bpy.data.meshes
+               if m.users == 0 and is_local(m) and triangle_count(m) > limit]
+    heavy.sort(key=lambda row: -row[1])
+    return {"total": total, "heavy": heavy, "to_apply": to_apply, "orphans": orphans}
+
+
+def source_file(obj):
+    """Le fichier d'où vient le maillage, s'il est lié (plante), sinon None."""
+    lib = obj.data.library or (obj.data.override_library and obj.data.override_library.reference.library)
+    return bpy.path.basename(lib.filepath) if lib else None
+
+
+def decimate(context, obj, limit):
+    """Ajoute (ou règle) un Decimate pour passer sous la limite. Renvoie le ratio."""
+    mod = obj.modifiers.get(DECIMATE)
+    if mod:
+        mod.show_viewport = False  # mesurer sans lui
+    context.view_layer.update()
+    count = triangle_count(obj.evaluated_get(context.evaluated_depsgraph_get()).data)
+    if not mod:
+        mod = obj.modifiers.new(DECIMATE, "DECIMATE")
+    mod.decimate_type = "COLLAPSE"
+    mod.ratio = max(0.001, min(1.0, 0.95 * limit / max(count, 1)))  # 5 % de marge
+    mod.show_viewport = mod.show_render = True
+    return mod.ratio
+
+
 # --- Simulation de tissu → shape keys ------------------------------------------------------
 
 def sim_modifier(obj):
@@ -510,7 +579,10 @@ class WONDER_OT_bake_export(bpy.types.Operator):
             context.view_layer.active_layer_collection = layer
         with context.temp_override(collection=export):
             bpy.ops.collection.export_all()
-        self.report({"INFO"}, "Cuisson et export terminés")
+        heavy = weight_report(context, context.scene.wonder_tri_limit)["heavy"]
+        for obj, count in heavy:
+            self.report({"WARNING"}, f"{obj.name} : {fmt(count)} triangles, trop lourd (Wonder → Poids → Alléger)")
+        self.report({"INFO"}, "Cuisson et export terminés" + (f", {len(heavy)} objet(s) trop lourd(s)" if heavy else ""))
         return {"FINISHED"}
 
 
@@ -542,6 +614,109 @@ class WONDER_PT_bake(bpy.types.Panel):
         layout.operator(WONDER_OT_restore.bl_idname, icon="NODETREE")
         if bpy.data.collections.get("EXPORT"):
             layout.operator(WONDER_OT_bake_export.bl_idname, icon="EXPORT")
+
+
+class WONDER_OT_decimate(bpy.types.Operator):
+    bl_idname = "wonder.decimate"
+    bl_label = "Alléger"
+    bl_description = ("Ajoute un modifier Decimate réglé pour passer sous la limite de triangles. "
+                      "Vérifie la forme, puis « Appliquer » pour alléger aussi le .blend")
+    bl_options = {"REGISTER", "UNDO"}
+
+    object_name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        obj = bpy.data.objects.get(self.object_name)
+        if not obj or obj.type != "MESH":
+            self.report({"ERROR"}, f"Objet « {self.object_name} » introuvable")
+            return {"CANCELLED"}
+        if source_file(obj):
+            self.report({"ERROR"}, f"{obj.name} vient de {source_file(obj)} : à alléger dans ce fichier-là")
+            return {"CANCELLED"}
+        ratio = decimate(context, obj, context.scene.wonder_tri_limit)
+        self.report({"INFO"}, f"{obj.name} : Decimate {ratio:.3f}. Vérifie la forme, puis Appliquer.")
+        return {"FINISHED"}
+
+
+class WONDER_OT_apply_decimate(bpy.types.Operator):
+    bl_idname = "wonder.apply_decimate"
+    bl_label = "Appliquer"
+    bl_description = "Applique le Decimate : le maillage lourd disparaît aussi du .blend (push plus rapide)"
+    bl_options = {"REGISTER", "UNDO"}
+
+    object_name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        obj = bpy.data.objects.get(self.object_name)
+        mod = obj and obj.modifiers.get(DECIMATE)
+        if not mod:
+            self.report({"ERROR"}, f"« {self.object_name} » n'a pas de modifier {DECIMATE}")
+            return {"CANCELLED"}
+        if obj.data.shape_keys:
+            self.report({"ERROR"}, f"{obj.name} a des shape keys : Blender ne peut pas appliquer le Decimate")
+            return {"CANCELLED"}
+        if obj.data.users > 1:
+            obj.data = obj.data.copy()  # maillage partagé : on n'allège que cet objet
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        with context.temp_override(object=obj, active_object=obj):
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+        self.report({"INFO"}, f"{obj.name} : {fmt(triangle_count(obj.data))} triangles. Enregistre, puis Export All.")
+        return {"FINISHED"}
+
+
+class WONDER_OT_purge(bpy.types.Operator):
+    bl_idname = "wonder.purge_unused"
+    bl_label = "Supprimer les données inutilisées"
+    bl_description = "File → Clean Up → Purge Unused Data : retire du .blend ce qu'aucun objet n'utilise"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        before = len(bpy.data.meshes)
+        bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=False, do_recursive=True)
+        self.report({"INFO"}, f"{before - len(bpy.data.meshes)} maillage(s) inutilisé(s) supprimé(s). Enregistre.")
+        return {"FINISHED"}
+
+
+class WONDER_PT_weight(bpy.types.Panel):
+    bl_label = "Poids de la géométrie"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Wonder"
+
+    def draw(self, context):
+        layout = self.layout
+        limit = context.scene.wonder_tri_limit
+        report = weight_report(context, limit)
+        layout.prop(context.scene, "wonder_tri_limit")
+
+        col = layout.column(align=True)
+        col.label(text=f"Exporté : {fmt(report['total'])} triangles")
+        if not report["heavy"]:
+            col.label(text="Aucun objet trop lourd", icon="CHECKMARK")
+        for obj, count in report["heavy"]:
+            row = col.row(align=True)
+            row.label(text=f"{obj.name} : {fmt(count)}", icon="ERROR")
+            source = source_file(obj)
+            if source:
+                row.label(text=f"← {source}", icon="LINKED")
+            else:
+                row.operator(WONDER_OT_decimate.bl_idname, text="Alléger").object_name = obj.name
+
+        if report["to_apply"]:
+            col = layout.column(align=True)
+            col.label(text="Allégés dans le glb, encore lourds dans le .blend :", icon="INFO")
+            for obj, count in report["to_apply"]:
+                row = col.row(align=True)
+                row.label(text=f"{obj.name} : {fmt(count)}")
+                row.operator(WONDER_OT_apply_decimate.bl_idname).object_name = obj.name
+
+        if report["orphans"]:
+            col = layout.column(align=True)
+            col.label(text=f"Maillages lourds inutilisés : {len(report['orphans'])}", icon="ORPHAN_DATA")
+            for mesh, count in report["orphans"]:
+                col.label(text=f"   {mesh.name} : {fmt(count)}")
+            col.operator(WONDER_OT_purge.bl_idname, icon="TRASH")
 
 
 class WONDER_OT_sim_bake(bpy.types.Operator):
@@ -620,6 +795,7 @@ class WONDER_PT_sim(bpy.types.Panel):
 
 
 CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_bake_export, WONDER_PT_bake,
+           WONDER_OT_decimate, WONDER_OT_apply_decimate, WONDER_OT_purge, WONDER_PT_weight,
            WONDER_OT_sim_bake, WONDER_OT_sim_clear, WONDER_PT_sim)
 
 
@@ -633,6 +809,10 @@ def register():
     bpy.types.Scene.wonder_bake_size = bpy.props.IntProperty(
         name="Taille (px)", default=1024, min=64, max=8192,
         description="Largeur et hauteur des textures cuites",
+    )
+    bpy.types.Scene.wonder_tri_limit = bpy.props.IntProperty(
+        name="Max triangles / objet", default=50000, min=1000, max=1000000,
+        description="Au-delà, l'objet est signalé trop lourd (même limite que le contrôle du push)",
     )
     bpy.types.Scene.wonder_sim_state = bpy.props.EnumProperty(
         name="État", default="active",
@@ -654,6 +834,7 @@ def unregister():
         if getattr(bpy.types, cls.__name__, None) is not None:
             bpy.utils.unregister_class(cls)
     del bpy.types.Scene.wonder_bake_size
+    del bpy.types.Scene.wonder_tri_limit
     del bpy.types.Scene.wonder_sim_state
     del bpy.types.Scene.wonder_sim_mode
     del bpy.types.Scene.wonder_sim_step

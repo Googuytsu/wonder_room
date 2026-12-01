@@ -37,6 +37,10 @@ export const PLANT_DEFAULTS = Object.freeze({
   mode_active: "repeat",
 });
 
+// Au-delà, un maillage est signalé trop lourd au push (sans le bloquer). Même valeur par défaut
+// que « Max triangles / objet » dans l'onglet Wonder de Blender (tools/wonder_bake.py).
+export const MAX_TRIANGLES_PER_MESH = 50000;
+
 // Fabriques de noms : un seul endroit où le format est écrit.
 export const plantName = (id) => `Plant_${id}`;
 export const buttonName = (id) => `Button_${id}`;

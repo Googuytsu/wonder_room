@@ -136,6 +136,21 @@ Le glTF n'exporte pas non plus le cache d'une simulation : sans cuisson, le tiss
 - Après une cuisson, **inutile d'enregistrer `scene.blend`** : ouvre-le, *Export All*, puis committe `plant_<couleur>.blend` et `scene.glb`.
 - L'onglet Wonder est disponible dans un fichier de plante si tu as ouvert `scene.blend` avant dans la même fenêtre, si l'outil est installé comme add-on (*Preferences → Add-ons → Install from Disk* → `tools/wonder_bake.py`, à refaire quand l'outil change), ou après *Text Editor → Open* → `tools/wonder_bake.py` → *Run Script*.
 
+## Poids de la géométrie
+
+Un maillage trop dense alourdit tout : `scene.blend` et `scene.glb` (push lents), le chargement de la page, l'affichage. Exemple vécu : une île à 491 520 triangles, soit 90 % de la scène à elle seule.
+
+Le panneau **Wonder → Poids de la géométrie** compte les triangles de chaque objet de la collection `EXPORT`, tels qu'exportés (modifiers compris), et signale ceux au-dessus de **Max triangles / objet** (50 000 par défaut) :
+
+1. **Alléger** ajoute un modifier *Decimate* (`WB_decimate`, *Collapse*) réglé pour passer sous la limite. Le glb est allégé dès le prochain *Export All*. Vérifie la forme : si elle est abîmée, monte le *Ratio* du modifier à la main.
+2. **Appliquer** (l'objet passe dans « Allégés dans le glb, encore lourds dans le .blend ») : le maillage lourd disparaît aussi du `.blend`, donc les push sont plus rapides. Impossible sur un objet à shape keys.
+3. **Supprimer les données inutilisées** (si des maillages lourds ne servent à aucun objet) : *Purge Unused Data*, sinon ils restent dans le `.blend`.
+4. Enregistre, *Export All*, committe `.blend` + `scene.glb`.
+
+Un objet d'une plante (lié) s'allège dans son `plant_<couleur>.blend`, et le bouton l'indique.
+
+Le contrôle du push affiche aussi un **avertissement** (sans bloquer) pour tout maillage de `scene.glb` au-dessus de 50 000 triangles (`MAX_TRIANGLES_PER_MESH` dans `src/sceneContract.js`).
+
 ## Rendu : ce que le glTF ne transporte pas
 
 Le code n'ajoute **aucun mesh ni aucune lumière**. Il ne règle que trois choses que le glTF n'exporte pas, en haut de `src/App.js` :
@@ -168,4 +183,5 @@ Si tu changes l'un de ces réglages dans Blender, il faut changer la constante c
 | Entre `enter` et `active`, la plante « saute » | `active` ne tient pas ce que `enter` a changé | voir la règle des clips plus haut |
 | Survoler un bouton en colore un autre | deux boutons partagent un matériau | *Make Single User* sur le matériau |
 | `npm run update` : « Diverging branches can't be fast-forwarded » | tu as des commits locaux, et il y en a de nouveaux sur le dépôt | `git pull --rebase`, ou demander de l'aide avant de fusionner |
+| Push très lent, ou « ⚠ Maillage … triangles » au push | un maillage trop dense | Wonder → Poids de la géométrie → Alléger, puis Appliquer |
 | Le push n'est pas contrôlé | `npm install` jamais lancé dans ce clone | `npm install` dans `project/` |

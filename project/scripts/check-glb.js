@@ -16,6 +16,7 @@ import {
   LOOP_MODES,
   LOOPING_STATES,
   modeProperty,
+  MAX_TRIANGLES_PER_MESH,
 } from "../src/sceneContract.js";
 
 const arg = process.argv[2];
@@ -130,6 +131,19 @@ for (const id of STATION_IDS) {
 // --- 5. Avertissements (ne bloquent pas le push)
 if (!nodes.some((node) => node.extensions?.KHR_lights_punctual)) {
   warnings.push("Aucune lumière exportée (Sun dans EXPORT ? « Punctual Lights » coché ?) : seul l'environnement blanc éclairera la scène.");
+}
+// Triangles d'un maillage : 3 indices par triangle (ou 3 sommets si le maillage n'a pas d'indices).
+const accessors = gltf.accessors ?? [];
+const fmt = (n) => n.toLocaleString("fr-CH");
+for (const mesh of meshes) {
+  const triangles = mesh.primitives.reduce((sum, primitive) => {
+    const accessor = accessors[primitive.indices ?? primitive.attributes.POSITION];
+    return sum + Math.floor((accessor?.count ?? 0) / 3);
+  }, 0);
+  if (triangles > MAX_TRIANGLES_PER_MESH) {
+    const users = nodes.filter((node) => meshes[node.mesh] === mesh).map((node) => node.name);
+    warnings.push(`Maillage « ${mesh.name} » (${users.join(", ") || "?"}) : ${fmt(triangles)} triangles, plus de ${fmt(MAX_TRIANGLES_PER_MESH)} : glb lourd, push et chargement lents. Blender → onglet Wonder → Poids de la géométrie → Alléger.`);
+  }
 }
 
 // --- Résultat
