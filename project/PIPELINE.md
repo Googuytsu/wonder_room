@@ -129,6 +129,14 @@ Le glTF n'exporte **pas** les nodes procéduraux : seulement des *Image Texture*
 4. Dans `scene.blend` : **Cuire + Export All** fait les deux d'un coup.
 5. Committer les PNG de `textures/` avec le `.blend` et `scene.glb`.
 
+**On ne recuit que ce qui a changé.** À chaque cuisson, l'outil note une empreinte de ce qui change le résultat :
+
+- les nodes procéduraux et leurs réglages (valeurs, ColorRamp, courbes, groupes), et leurs branchements ;
+- la géométrie et les UV de l'objet cuit (modifiers compris) ;
+- la taille de cuisson.
+
+« Cuire » et « Cuire + Export All » **sautent** un matériau déjà cuit dont l'empreinte n'a pas changé et dont les PNG sont toujours là. Déplacer un node ou le renommer en libellé ne compte pas comme un changement. Le bouton **⟳** à côté de « Cuire » recuit tout quand même, par exemple après un changement que l'empreinte ne voit pas, comme une image externe modifiée sur le disque. Un matériau cuit avant cette version n'a pas d'empreinte : il est recuit une fois, puis sauté.
+
 À savoir :
 
 - **Un matériau se cuit dans le fichier qui le possède.** Ceux des plantes sont liés dans `scene.blend` : l'onglet les liste comme « à cuire dans leur fichier ». Ouvre `plant_<couleur>.blend` et cuis-les là.
@@ -162,20 +170,37 @@ Le glTF n'exporte pas non plus le cache d'une simulation : sans cuisson, le tiss
 - Après une cuisson, **inutile d'enregistrer `scene.blend`** : ouvre-le, *Export All*, puis committe `plant_<couleur>.blend` et `scene.glb`.
 - L'onglet Wonder est disponible dans un fichier de plante si tu as ouvert `scene.blend` avant dans la même fenêtre, si l'outil est installé comme add-on (*Preferences → Add-ons → Install from Disk* → `tools/wonder_bake.py`, à refaire quand l'outil change), ou après *Text Editor → Open* → `tools/wonder_bake.py` → *Run Script*.
 
-## Poids de la géométrie
+## Poids : toujours un choix, toujours réversible
 
-Un maillage trop dense alourdit tout : `scene.blend` et `scene.glb` (push lents), le chargement de la page, l'affichage. Exemple vécu : une île à 491 520 triangles, soit 90 % de la scène à elle seule.
+Les limites de poids **ne font que prévenir**. Elles ne bloquent aucun push et ne modifient aucun fichier. Alléger est un choix que tu fais dans l'onglet Wonder, et chaque allègement peut être défait. Rien n'est supprimé.
 
-Le panneau **Wonder → Poids de la géométrie** compte les triangles de chaque objet de la collection `EXPORT`, tels qu'exportés (modifiers compris), et signale ceux au-dessus de **Max triangles / objet** (50 000 par défaut) :
+### Géométrie
 
-1. **Alléger** ajoute un modifier *Decimate* (`WB_decimate`, *Collapse*) réglé pour passer sous la limite. Le glb est allégé dès le prochain *Export All*. Vérifie la forme : si elle est abîmée, monte le *Ratio* du modifier à la main.
-2. **Appliquer** (l'objet passe dans « Allégés dans le glb, encore lourds dans le .blend ») : le maillage lourd disparaît aussi du `.blend`, donc les push sont plus rapides. Impossible sur un objet à shape keys.
-3. **Supprimer les données inutilisées** (si des maillages lourds ne servent à aucun objet) : *Purge Unused Data*, sinon ils restent dans le `.blend`.
-4. Enregistre, *Export All*, committe `.blend` + `scene.glb`.
+Un maillage très dense alourdit `scene.glb` et l'affichage. Exemple vécu : une île à 491 520 triangles, soit 90 % de la scène à elle seule.
 
-Un objet d'une plante (lié) s'allège dans son `plant_<couleur>.blend`, et le bouton l'indique.
+Le panneau **Wonder → Poids de la géométrie** compte les triangles de chaque objet de `EXPORT`, tels qu'exportés (modifiers compris), et signale ceux au-dessus de **Max triangles / objet** (50 000 par défaut).
 
-Le contrôle du push affiche aussi un **avertissement** (sans bloquer) pour tout maillage de `scene.glb` au-dessus de 50 000 triangles (`MAX_TRIANGLES_PER_MESH` dans `src/sceneContract.js`).
+- **Alléger** ajoute un modifier *Decimate* (`WB_decimate`) réglé pour passer sous la limite. **Le maillage d'origine n'est pas touché** : seul le glb est allégé au prochain *Export All*. Si la forme est abîmée, monte le *Ratio* du modifier.
+- **Annuler** (flèche retour, dans « Allégés par Decimate ») retire le modifier : l'objet retrouve toute sa géométrie.
+- Les maillages lourds inutilisés sont seulement **signalés**. Pour les supprimer, c'est à toi de le faire, à la main (*File → Clean Up*), et c'est irréversible une fois enregistré.
+- Un objet d'une plante (lié) s'allège dans son `plant_<couleur>.blend`, et le bouton l'indique.
+
+Le contrôle du push prévient aussi (sans bloquer) pour tout maillage de `scene.glb` au-dessus de 50 000 triangles (`MAX_TRIANGLES_PER_MESH` dans `src/sceneContract.js`).
+
+### Textures et fichiers
+
+Les textures pèsent souvent le plus. Exemple vécu : 3 textures de roche en 4096 px, dont une normale en PNG 16 bits, faisaient 94 Mio sur les 99,6 Mio de `scene.glb`. En copies 2048 px JPEG, `scene.glb` passe à 6,7 Mio.
+
+Le panneau **Wonder → Poids : textures et fichiers** montre, pour information, le poids du `.blend` ouvert et du dernier `scene.glb`, et signale les textures au-delà de **Texture max** (2048 px par défaut), de 4 Mio, ou en 16/32 bits.
+
+- **Réduire** (ou **Tout réduire**) crée une **copie** réduite (8 bits, JPEG qualité 90 par défaut, ou PNG, et PNG d'office si la texture utilise la transparence) dans `3d_assets/textures/`, et la branche à la place de la texture. **L'original reste intact dans le `.blend`** (gardé par un *fake user*), même empaqueté. Le `.blend` ne s'allège donc pas, seul `scene.glb` s'allège.
+- **Revenir à l'original** (flèche retour, dans « Copies réduites utilisées ») ou **Tout revenir aux originaux** rebranche la texture d'origine et retire la copie du `.blend`. Le fichier réduit reste dans `textures/`, inutilisé.
+- Changer la taille ou le format puis **Réduire** à nouveau repart toujours de l'original.
+- Ensuite : enregistre, *Export All*, et committe le `.blend`, `scene.glb` et les nouvelles images de `textures/`.
+
+Au push, le hook **signale** les fichiers envoyés de plus de 50 Mio (`.blend` compris) et les textures lourdes de `scene.glb`. **Le push continue.** Seul le contrat de noms de `scene.glb` peut annuler un push (`SIZE_LIMITS` dans `src/sceneContract.js` pour les seuils).
+
+À savoir : l'export glTF assemble la rugosité et le métal dans **une nouvelle image PNG**. Même avec une rugosité en JPEG, cette image peut peser quelques Mio dans le glb.
 
 ## Lumières
 
@@ -237,5 +262,6 @@ Si tu changes l'un de ces réglages dans Blender, il faut changer la constante c
 | Entre `enter` et `active`, la plante « saute » | `active` ne tient pas ce que `enter` a changé | voir la règle des clips plus haut |
 | Survoler un bouton en colore un autre | deux boutons partagent un matériau | *Make Single User* sur le matériau |
 | `npm run update` : « Diverging branches can't be fast-forwarded » | tu as des commits locaux, et il y en a de nouveaux sur le dépôt | `git pull --rebase`, ou demander de l'aide avant de fusionner |
-| Push très lent, ou « ⚠ Maillage … triangles » au push | un maillage trop dense | Wonder → Poids de la géométrie → Alléger, puis Appliquer |
+| Push très lent, ou « ⚠ Maillage … triangles » au push | un maillage trop dense | si tu veux alléger : Wonder → Poids de la géométrie → Alléger (réversible : Annuler) |
+| « ⚠ Fichiers lourds envoyés » ou « ⚠ Texture … » au push (le push continue) | fichier ou texture lourds | si tu veux alléger : Wonder → Poids : textures et fichiers → Réduire (réversible : Revenir à l'original) |
 | Le push n'est pas contrôlé | `npm install` jamais lancé dans ce clone | `npm install` dans `project/` |

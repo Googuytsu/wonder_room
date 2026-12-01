@@ -58,6 +58,15 @@ export const LIGHT_PROPS = Object.freeze({
 // que « Max triangles / objet » dans l'onglet Wonder de Blender (tools/wonder_bake.py).
 export const MAX_TRIANGLES_PER_MESH = 50000;
 
+// Poids (en Mio : 1 Mio = 1 048 576 octets). Ces limites ne font que PRÉVENIR : elles ne bloquent
+// aucun push et ne modifient aucun fichier. Alléger reste un choix fait dans Blender, réversible
+// (onglet Wonder → Poids). Mêmes valeurs dans tools/wonder_bake.py.
+export const SIZE_LIMITS = Object.freeze({
+  fileWarnMiB: 50, // un fichier envoyé (ou scene.glb) plus lourd : push et chargement lents
+  texturePx: 2048, // largeur ou hauteur d'une texture au-delà de laquelle on prévient
+  textureMiB: 4, // poids d'une texture dans le glb au-delà duquel on prévient
+});
+
 // Fabriques de noms : un seul endroit où le format est écrit.
 export const plantName = (id) => `Plant_${id}`;
 export const buttonName = (id) => `Button_${id}`;

@@ -17,8 +17,12 @@ l'action Plant_<couleur>_<état> (rangée en piste NLA) et désactive le modifie
 cuisson » retire ces shape keys et réactive le modifier pour modifier la simulation.
 
 Poids de la géométrie : signale les objets exportés au-dessus d'une limite de triangles (50 000
-par défaut, comme le contrôle du push). « Alléger » ajoute un Decimate réglé pour passer dessous,
-« Appliquer » l'applique pour alléger aussi le .blend.
+par défaut, comme le contrôle du push). « Alléger » ajoute un Decimate réglé pour passer dessous
+(le maillage d'origine est gardé), « Annuler » le retire.
+
+Poids des textures : « Réduire » branche une copie réduite (8 bits, JPEG ou PNG, dans textures/)
+à la place de la texture, qui reste intacte dans le .blend ; « Revenir à l'original » la rebranche.
+Les limites ne font que prévenir : rien n'est jamais supprimé ni modifié automatiquement.
 
 Lumières : le glTF exporte Point, Spot et Sun, mais ni les Area ni la case Shadow. L'outil les
 recopie automatiquement en propriétés de l'objet (wonder_shadow, wonder_area), que la page lit.
@@ -149,6 +153,116 @@ def restore(mat):
     return True
 
 
+# --- Empreinte : ne pas recuire ce qui n'a pas changé ---------------------------------------
+# À chaque cuisson, on note une empreinte (hash) de tout ce qui change le résultat : les nodes
+# procéduraux et leurs réglages, leurs branchements, la géométrie et les UV de l'objet cuit, la
+# taille. Tant qu'elle est la même et que les PNG existent, « Cuire » saute le matériau.
+
+# Réglages de node purement visuels (position, sélection…) : ils ne changent pas la cuisson.
+UI_PROPS = {
+    "rna_type", "label", "location", "location_absolute", "width", "height", "dimensions",
+    "select", "show_options", "show_preview", "show_texture", "hide", "color", "use_custom_color",
+    "parent", "internal_links", "inputs", "outputs", "type", "is_active_output", "color_tag",
+    "warning_propagation", "description", "width_hidden",
+}
+
+
+def value_repr(value):
+    """Une valeur de réglage en texte stable (flottants arrondis, ID par leur nom)."""
+    if isinstance(value, bpy.types.ID):
+        return value.name_full
+    if isinstance(value, float):
+        return f"{value:.6g}"
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (set, frozenset)):  # options d'enum : ordre d'un set non garanti
+        return "{" + ",".join(sorted(map(str, value))) + "}"
+    try:
+        return "(" + ",".join(value_repr(v) for v in value) + ")"
+    except TypeError:
+        return repr(value)
+
+
+def tree_signature(tree, parts, seen):
+    """Ajoute à `parts` tout ce qui compte dans un arbre de nodes (et ses groupes)."""
+    if tree is None or tree in seen:
+        return
+    seen.add(tree)
+    for node in sorted(tree.nodes, key=lambda n: n.name):
+        if node.name.startswith(PREFIX):
+            continue  # nodes ajoutés par l'outil (images cuites)
+        parts.append(f"node {node.name} {node.bl_idname}")
+        for prop in node.bl_rna.properties:
+            pid = prop.identifier
+            if pid in UI_PROPS or pid.startswith("bl_") or prop.type == "COLLECTION":
+                continue
+            value = getattr(node, pid, None)
+            if prop.type == "POINTER":
+                if isinstance(value, bpy.types.NodeTree):
+                    parts.append(f"  {pid}={value.name_full}")
+                    tree_signature(value, parts, seen)
+                elif isinstance(value, bpy.types.ID):
+                    parts.append(f"  {pid}={value.name_full}")
+                elif isinstance(value, bpy.types.ColorRamp):
+                    parts.append(f"  ramp {value.interpolation} {value.color_mode} "
+                                 + ";".join(f"{e.position:.6g}:{value_repr(e.color)}" for e in value.elements))
+                elif isinstance(value, bpy.types.CurveMapping):
+                    parts.append("  curves " + ";".join(
+                        ",".join(f"{p.location[0]:.6g}/{p.location[1]:.6g}" for p in c.points) for c in value.curves))
+                continue
+            parts.append(f"  {pid}={value_repr(value)}")
+        for socket in node.inputs:
+            if not socket.is_linked and hasattr(socket, "default_value"):
+                parts.append(f"  in {socket.identifier}={value_repr(socket.default_value)}")
+    for link in sorted(tree.links, key=lambda l: (l.from_node.name, l.to_node.name, l.to_socket.identifier)):
+        if not (link.from_node.name.startswith(PREFIX) or link.to_node.name.startswith(PREFIX)):
+            parts.append(f"link {link.from_node.name}.{link.from_socket.identifier} > "
+                         f"{link.to_node.name}.{link.to_socket.identifier}")
+
+
+def bake_signature(context, mat, obj, size):
+    """Empreinte de ce que la cuisson de `mat` sur `obj` donnerait. Même valeur avant cuisson
+    (procédural branché) et après (images branchées, procédural noté dans mat[PROP])."""
+    import hashlib
+    import numpy as np
+
+    parts = [f"size {size}", f"object {obj.name_full}"]
+    tree_signature(mat.node_tree, parts, set())
+    if PROP in mat:  # cuit : les branchements procéduraux sont notés, pas dans l'arbre
+        data = json.loads(mat[PROP])
+        bsdf = mat.node_tree.nodes.get(data["bsdf"])
+        for input_name, (node_name, socket_id) in data["links"].items():
+            target = bsdf.inputs[input_name].identifier if bsdf else input_name
+            parts.append(f"link {node_name}.{socket_id} > {data['bsdf']}.{target}")
+    digest = hashlib.sha1("\n".join(sorted(parts)).encode("utf-8"))
+    # Géométrie et UV telles que cuites (modifiers compris).
+    mesh = obj.evaluated_get(context.evaluated_depsgraph_get()).data
+    co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", co)
+    digest.update(co.round(5).tobytes())
+    uv_layer = mesh.uv_layers.active
+    if uv_layer:
+        uv = np.empty(len(uv_layer.data) * 2, dtype=np.float32)
+        uv_layer.data.foreach_get("uv", uv)
+        digest.update(uv.round(5).tobytes())
+    digest.update(f"{len(mesh.polygons)} {len(mesh.loops)}".encode())
+    return digest.hexdigest()
+
+
+def baked_files_exist(mat):
+    """Vrai si toutes les images cuites du matériau existent sur le disque."""
+    nodes = [n for n in mat.node_tree.nodes if n.name.startswith(PREFIX) and n.type == "TEX_IMAGE"]
+    return bool(nodes) and all(n.image and os.path.isfile(bpy.path.abspath(n.image.filepath)) for n in nodes)
+
+
+def is_up_to_date(context, mat, obj, size):
+    """Déjà cuit, rien n'a changé depuis, et les PNG sont là : inutile de recuire."""
+    if PROP not in mat:
+        return False
+    saved = json.loads(mat[PROP]).get("signature")
+    return saved is not None and baked_files_exist(mat) and saved == bake_signature(context, mat, obj, size)
+
+
 # --- Cuisson -----------------------------------------------------------------------------
 
 def ensure_uv(context, obj):
@@ -198,6 +312,10 @@ def bake_material(context, mat, obj, size, report):
             spec = PASSES[input_name]
             name = f"{blend}_{mat.name}_{spec['suffix']}"
             image = bpy.data.images.get(name) or bpy.data.images.new(name, size, size, alpha=False)
+            if image.source == "FILE" and not os.path.isfile(bpy.path.abspath(image.filepath)):
+                # PNG supprimé ou déplacé : repartir d'une image vierge (sinon pas de pixels à cuire)
+                image.source = "GENERATED"
+                image.generated_width = image.generated_height = size
             if tuple(image.size) != (size, size):
                 image.scale(size, size)
             image.colorspace_settings.name = spec["colorspace"]
@@ -242,11 +360,16 @@ def bake_material(context, mat, obj, size, report):
         else:
             tree.links.new(node.outputs["Color"], target)
     mat[PROP] = json.dumps({"bsdf": bsdf.name, "links": links})
+    # Empreinte de cette cuisson : la prochaine fois, on ne recuit que si elle a changé.
+    data = json.loads(mat[PROP])
+    data["signature"] = bake_signature(context, mat, obj, size)
+    mat[PROP] = json.dumps(data)
     report.append(f"{mat.name} : {', '.join(baked)} → textures/{blend}_{mat.name}_*.png")
 
 
-def bake_scene(context, size):
-    """Cuit tous les matériaux procéduraux locaux de la scène. Renvoie (cuits, ignorés)."""
+def bake_scene(context, size, force=False):
+    """Cuit les matériaux procéduraux locaux de la scène, sauf ceux déjà cuits et inchangés
+    (sauf si force). Renvoie (cuits, ignorés, inchangés)."""
     scene = context.scene
     if context.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
@@ -259,7 +382,7 @@ def bake_scene(context, size):
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 16  # suffisant pour des couleurs et des normales sans bruit d'éclairage
 
-    done, skipped = [], []
+    done, skipped, unchanged = [], [], []
     try:
         for mat, objects in scene_materials(scene).items():
             if not inputs_to_bake(mat):
@@ -275,6 +398,9 @@ def bake_scene(context, size):
             if len({o.data for o in objects}) > 1:
                 skipped.append(f"{mat.name} : partagé par plusieurs objets, cuit avec les UV de « {visible[0].name} » seulement")
             obj = visible[0]
+            if not force and is_up_to_date(context, mat, obj, size):
+                unchanged.append(mat.name)
+                continue
             if ensure_uv(context, obj):
                 done.append(f"{obj.name} : UV créées automatiquement (Smart UV Project)")
             bake_material(context, mat, obj, size, done)
@@ -284,7 +410,7 @@ def bake_scene(context, size):
         for o in context.view_layer.objects:
             o.select_set(o in saved["selected"])
         context.view_layer.objects.active = saved["active"]
-    return done, skipped
+    return done, skipped, unchanged
 
 
 # --- Poids de la géométrie -----------------------------------------------------------------
@@ -309,26 +435,26 @@ def fmt(n):
 
 
 def weight_report(context, limit):
-    """Analyse du poids. Renvoie un dict :
-      total   : triangles exportés au total ;
-      heavy   : [(objet, triangles exportés)] au-dessus de la limite, du plus lourd au plus léger ;
-      to_apply: [(objet, triangles du maillage d'origine)] allégés par un Decimate pas encore appliqué
-                (le glb est léger, mais le .blend garde le maillage lourd) ;
-      orphans : [(maillage, triangles)] lourds et utilisés par aucun objet (gardés dans le .blend).
+    """Analyse du poids (rien n'est modifié). Renvoie un dict :
+      total    : triangles exportés au total ;
+      heavy    : [(objet, triangles exportés)] au-dessus de la limite, du plus lourd au plus léger ;
+      lightened: [(objet, triangles d'origine, triangles exportés)] allégés par « Alléger »
+                 (modifier Decimate : le maillage d'origine est gardé, « Annuler » le retire) ;
+      orphans  : [(maillage, triangles)] lourds et utilisés par aucun objet (gardés dans le .blend).
     """
     depsgraph = context.evaluated_depsgraph_get()
-    total, heavy, to_apply = 0, [], []
+    total, heavy, lightened = 0, [], []
     for obj in export_meshes(context.scene):
         count = triangle_count(obj.evaluated_get(depsgraph).data)
         total += count
         if count > limit:
             heavy.append((obj, count))
-        elif obj.modifiers.get(DECIMATE) and triangle_count(obj.data) > limit:
-            to_apply.append((obj, triangle_count(obj.data)))
+        if obj.modifiers.get(DECIMATE):
+            lightened.append((obj, triangle_count(obj.data), count))
     orphans = [(m, triangle_count(m)) for m in bpy.data.meshes
                if m.users == 0 and is_local(m) and triangle_count(m) > limit]
     heavy.sort(key=lambda row: -row[1])
-    return {"total": total, "heavy": heavy, "to_apply": to_apply, "orphans": orphans}
+    return {"total": total, "heavy": heavy, "lightened": lightened, "orphans": orphans}
 
 
 def source_file(obj):
@@ -350,6 +476,171 @@ def decimate(context, obj, limit):
     mod.ratio = max(0.001, min(1.0, 0.95 * limit / max(count, 1)))  # 5 % de marge
     mod.show_viewport = mod.show_render = True
     return mod.ratio
+
+
+# --- Poids des textures et des fichiers --------------------------------------------------------
+# Les textures pèsent souvent le plus : une 4096 px en PNG 16 bits fait ~70 Mio dans le glb ; en
+# 2048 px JPEG, ~1 Mio. Les limites ci-dessous ne font que PRÉVENIR (comme SIZE_LIMITS dans
+# src/sceneContract.js). Alléger est un choix, et réversible : « Réduire » branche une COPIE
+# réduite à la place de l'image, qui reste intacte dans le .blend ; « Revenir à l'original »
+# la rebranche. Rien n'est supprimé ni modifié.
+
+MIB = 1024 * 1024
+FILE_WARN_MIB = 50
+TEXTURE_MAX_MIB = 4
+ORIGINAL = "wonder_original"            # sur une copie réduite : nom de l'image d'origine
+ORIGINAL_FAKE = "wonder_original_fake"  # … et si l'origine avait déjà un « fake user »
+DATA_COLORSPACES = {"Non-Color", "Raw", "Generic Data"}  # normales, rugosité… : pas de conversion
+
+
+def image_bytes(image):
+    """Poids de l'image : données empaquetées dans le .blend, sinon fichier sur le disque."""
+    if image.packed_file:
+        return image.packed_file.size
+    path = bpy.path.abspath(image.filepath) if image.filepath else ""
+    return os.path.getsize(path) if path and os.path.isfile(path) else 0
+
+
+def node_trees(tree, seen=None):
+    """Un arbre de nodes et ceux des groupes qu'il contient."""
+    seen = seen if seen is not None else set()
+    if tree is None or tree in seen:
+        return
+    seen.add(tree)
+    yield tree
+    for node in tree.nodes:
+        if node.type == "GROUP":
+            yield from node_trees(node.node_tree, seen)
+
+
+def export_images(scene):
+    """{image: {matériaux}} des textures utilisées par les objets exportés."""
+    images = {}
+    for obj in export_meshes(scene):
+        for slot in obj.material_slots:
+            mat = slot.material
+            if not (mat and mat.use_nodes):
+                continue
+            for tree in node_trees(mat.node_tree):
+                for node in tree.nodes:
+                    if node.type == "TEX_IMAGE" and node.image:
+                        images.setdefault(node.image, set()).add(mat.name)
+    return images
+
+
+def texture_problems(image, max_px):
+    problems = []
+    if max(image.size) > max_px:
+        problems.append(f"{image.size[0]}×{image.size[1]} px")
+    if image_bytes(image) > TEXTURE_MAX_MIB * MIB:
+        problems.append(f"{image_bytes(image) / MIB:.1f} Mio")
+    if image.is_float:
+        problems.append("16/32 bits")  # exportée en PNG 16 bits : deux fois plus lourde, sans gain visible
+    return problems
+
+
+def alpha_used(image):
+    """Vrai si la sortie Alpha d'un node de cette image est branchée quelque part."""
+    for mat in bpy.data.materials:
+        if mat.use_nodes:
+            for tree in node_trees(mat.node_tree):
+                for node in tree.nodes:
+                    if node.type == "TEX_IMAGE" and node.image == image and node.outputs["Alpha"].links:
+                        return True
+    return False
+
+
+def replace_image_in_materials(old, new):
+    """Fait pointer vers `new` tous les nodes Image Texture des matériaux locaux qui utilisent `old`."""
+    count = 0
+    for mat in bpy.data.materials:
+        if mat.library or not mat.use_nodes:
+            continue
+        for tree in node_trees(mat.node_tree):
+            for node in tree.nodes:
+                if node.type == "TEX_IMAGE" and node.image == old:
+                    node.image = new
+                    count += 1
+    return count
+
+
+def reduce_image(image, max_px, fmt):
+    """Crée une COPIE réduite de l'image (max_px de côté, 8 bits, JPEG ou PNG) dans
+    3d_assets/textures/ et la branche à la place de l'image dans les matériaux.
+    L'image d'origine n'est ni modifiée ni supprimée : elle reste dans le .blend (fake user)
+    et « Revenir à l'original » la rebranche. Renvoie la copie."""
+    import numpy as np
+
+    if alpha_used(image):
+        fmt = "PNG"  # le JPEG n'a pas de transparence
+    w, h = image.size
+    k = min(1.0, max_px / max(w, h))
+    nw, nh = max(1, round(w * k)), max(1, round(h * k))
+    work = image.copy()  # on réduit un double temporaire, jamais l'original
+    try:
+        if (nw, nh) != (w, h):
+            work.scale(nw, nh)
+        pixels = np.empty(nw * nh * 4, dtype=np.float32)
+        work.pixels.foreach_get(pixels)
+    finally:
+        bpy.data.images.remove(work)
+    colorspace = image.colorspace_settings.name
+    if image.is_float and colorspace not in DATA_COLORSPACES:
+        # Couleur en virgule flottante = linéaire : l'encoder en sRGB pour 8 bits sans bandes.
+        rgb = pixels.reshape(-1, 4)[:, :3]
+        rgb[:] = np.where(rgb <= 0.0031308, 12.92 * rgb, 1.055 * np.power(np.clip(rgb, 0, None), 1 / 2.4) - 0.055)
+        colorspace = "sRGB"
+
+    folder = bpy.path.abspath(TEXTURE_DIR)
+    os.makedirs(folder, exist_ok=True)
+    base = bpy.path.clean_name(os.path.splitext(image.name)[0])
+    ext = "jpg" if fmt == "JPEG" else "png"
+    path = os.path.join(folder, f"{base}_{max(nw, nh)}.{ext}")
+
+    out = bpy.data.images.new(PREFIX + "reduce", nw, nh, alpha=(fmt == "PNG"), float_buffer=False)
+    try:
+        out.colorspace_settings.name = colorspace  # 8 bits : les valeurs sont écrites telles quelles
+        out.pixels.foreach_set(np.clip(pixels, 0, 1))
+        out.filepath_raw = path
+        out.file_format = fmt
+        out.save(quality=90)
+    finally:
+        bpy.data.images.remove(out)
+
+    reduced = bpy.data.images.load(path, check_existing=False)
+    reduced.name = f"{os.path.splitext(image.name)[0]}_{max(nw, nh)}"
+    reduced.colorspace_settings.name = colorspace
+    reduced[ORIGINAL] = image.name
+    reduced[ORIGINAL_FAKE] = image.use_fake_user
+    image.use_fake_user = True  # l'original reste dans le .blend même quand plus rien ne l'utilise
+    replace_image_in_materials(image, reduced)
+    return reduced
+
+
+def restore_image(reduced):
+    """Rebranche l'image d'origine à la place de sa copie réduite, et retire la copie du .blend
+    (le fichier réduit reste dans textures/, sans être utilisé). Renvoie l'original, ou None."""
+    original = bpy.data.images.get(reduced.get(ORIGINAL, ""))
+    if original is None:
+        return None
+    replace_image_in_materials(reduced, original)
+    original.use_fake_user = bool(reduced.get(ORIGINAL_FAKE, False))
+    bpy.data.images.remove(reduced)
+    return original
+
+
+def file_weights(scene):
+    """[(libellé, octets)] : le .blend ouvert et le dernier glb exporté (si on le trouve).
+    À titre d'information : aucune limite n'est imposée."""
+    rows = []
+    if bpy.data.filepath and os.path.isfile(bpy.data.filepath):
+        rows.append((bpy.path.basename(bpy.data.filepath), os.path.getsize(bpy.data.filepath)))
+    col = bpy.data.collections.get("EXPORT")
+    for exporter in (col.exporters if col else []):
+        path = bpy.path.abspath(exporter.export_properties.filepath)
+        if os.path.isfile(path):
+            rows.append((os.path.basename(path), os.path.getsize(path)))
+    return rows
 
 
 # --- Lumières : ce que le glTF n'exporte pas -------------------------------------------------
@@ -750,14 +1041,20 @@ def report_lines(operator, title, done, skipped):
 class WONDER_OT_bake(bpy.types.Operator):
     bl_idname = "wonder.bake_textures"
     bl_label = "Cuire les textures procédurales"
-    bl_description = "Cuit Base Color, Roughness et Normal procédurales en PNG et les branche pour l'export glTF"
+    bl_description = ("Cuit Base Color, Roughness et Normal procédurales en PNG et les branche pour l'export glTF. "
+                      "Les matériaux déjà cuits et inchangés depuis sont sautés")
     bl_options = {"REGISTER", "UNDO"}
+
+    # Vrai : recuit tout, même ce qui n'a pas changé (bouton « Tout recuire »).
+    force: bpy.props.BoolProperty(default=False, options={"SKIP_SAVE"})
 
     def execute(self, context):
         if not bpy.data.filepath:
             self.report({"ERROR"}, "Enregistre d'abord le .blend : les textures sont rangées à côté de lui.")
             return {"CANCELLED"}
-        done, skipped = bake_scene(context, context.scene.wonder_bake_size)
+        done, skipped, unchanged = bake_scene(context, context.scene.wonder_bake_size, force=self.force)
+        if unchanged:
+            self.report({"INFO"}, f"Déjà cuits et inchangés, pas recuits : {', '.join(unchanged)}")
         report_lines(self, "Cuisson", done, skipped)
         return {"FINISHED"}
 
@@ -829,7 +1126,10 @@ class WONDER_PT_bake(bpy.types.Panel):
                 col.label(text=f"   {mat.name} ← {bpy.path.basename(mat.library.filepath) if mat.library else '?'}")
 
         layout.prop(context.scene, "wonder_bake_size")
-        layout.operator(WONDER_OT_bake.bl_idname, icon="RENDER_STILL")
+        row = layout.row(align=True)
+        row.operator(WONDER_OT_bake.bl_idname, icon="RENDER_STILL")
+        row.operator(WONDER_OT_bake.bl_idname, text="", icon="FILE_REFRESH").force = True  # tout recuire
+        layout.label(text="Inchangé depuis la dernière cuisson = sauté. ⟳ : tout recuire.")
         layout.operator(WONDER_OT_restore.bl_idname, icon="NODETREE")
         if bpy.data.collections.get("EXPORT"):
             layout.operator(WONDER_OT_bake_export.bl_idname, icon="EXPORT")
@@ -839,7 +1139,7 @@ class WONDER_OT_decimate(bpy.types.Operator):
     bl_idname = "wonder.decimate"
     bl_label = "Alléger"
     bl_description = ("Ajoute un modifier Decimate réglé pour passer sous la limite de triangles. "
-                      "Vérifie la forme, puis « Appliquer » pour alléger aussi le .blend")
+                      "Le maillage d'origine n'est pas touché : « Annuler » retire le modifier")
     bl_options = {"REGISTER", "UNDO"}
 
     object_name: bpy.props.StringProperty()
@@ -853,14 +1153,14 @@ class WONDER_OT_decimate(bpy.types.Operator):
             self.report({"ERROR"}, f"{obj.name} vient de {source_file(obj)} : à alléger dans ce fichier-là")
             return {"CANCELLED"}
         ratio = decimate(context, obj, context.scene.wonder_tri_limit)
-        self.report({"INFO"}, f"{obj.name} : Decimate {ratio:.3f}. Vérifie la forme, puis Appliquer.")
+        self.report({"INFO"}, f"{obj.name} : Decimate {ratio:.3f} (le maillage d'origine est gardé). Vérifie la forme.")
         return {"FINISHED"}
 
 
-class WONDER_OT_apply_decimate(bpy.types.Operator):
-    bl_idname = "wonder.apply_decimate"
-    bl_label = "Appliquer"
-    bl_description = "Applique le Decimate : le maillage lourd disparaît aussi du .blend (push plus rapide)"
+class WONDER_OT_undo_decimate(bpy.types.Operator):
+    bl_idname = "wonder.undo_decimate"
+    bl_label = "Annuler"
+    bl_description = "Retire le modifier Decimate ajouté par « Alléger » : l'objet retrouve toute sa géométrie"
     bl_options = {"REGISTER", "UNDO"}
 
     object_name: bpy.props.StringProperty()
@@ -871,30 +1171,124 @@ class WONDER_OT_apply_decimate(bpy.types.Operator):
         if not mod:
             self.report({"ERROR"}, f"« {self.object_name} » n'a pas de modifier {DECIMATE}")
             return {"CANCELLED"}
-        if obj.data.shape_keys:
-            self.report({"ERROR"}, f"{obj.name} a des shape keys : Blender ne peut pas appliquer le Decimate")
-            return {"CANCELLED"}
-        if obj.data.users > 1:
-            obj.data = obj.data.copy()  # maillage partagé : on n'allège que cet objet
-        if context.mode != "OBJECT":
-            bpy.ops.object.mode_set(mode="OBJECT")
-        with context.temp_override(object=obj, active_object=obj):
-            bpy.ops.object.modifier_apply(modifier=mod.name)
-        self.report({"INFO"}, f"{obj.name} : {fmt(triangle_count(obj.data))} triangles. Enregistre, puis Export All.")
+        obj.modifiers.remove(mod)
+        self.report({"INFO"}, f"{obj.name} : géométrie d'origine")
         return {"FINISHED"}
 
 
-class WONDER_OT_purge(bpy.types.Operator):
-    bl_idname = "wonder.purge_unused"
-    bl_label = "Supprimer les données inutilisées"
-    bl_description = "File → Clean Up → Purge Unused Data : retire du .blend ce qu'aucun objet n'utilise"
+class WONDER_OT_reduce_texture(bpy.types.Operator):
+    bl_idname = "wonder.reduce_texture"
+    bl_label = "Réduire"
+    bl_description = ("Crée une copie réduite de la texture (taille max, 8 bits, JPEG ou PNG) dans "
+                      "3d_assets/textures/ et l'utilise à la place. L'original reste intact dans le .blend : "
+                      "« Revenir à l'original » le rebranche")
     bl_options = {"REGISTER", "UNDO"}
 
+    image_name: bpy.props.StringProperty()  # vide = toutes les textures signalées
+
     def execute(self, context):
-        before = len(bpy.data.meshes)
-        bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=False, do_recursive=True)
-        self.report({"INFO"}, f"{before - len(bpy.data.meshes)} maillage(s) inutilisé(s) supprimé(s). Enregistre.")
+        scene = context.scene
+        if not bpy.data.filepath:
+            self.report({"ERROR"}, "Enregistre d'abord le .blend : les copies sont rangées à côté de lui.")
+            return {"CANCELLED"}
+        if self.image_name:
+            images = [bpy.data.images.get(self.image_name)]
+        else:
+            images = [im for im in export_images(scene) if texture_problems(im, scene.wonder_tex_max)]
+        done = 0
+        for image in images:
+            if not image:
+                continue
+            if image.library:
+                self.report({"WARNING"}, f"{image.name} vient de {bpy.path.basename(image.library.filepath)} : à réduire dans ce fichier-là")
+                continue
+            if ORIGINAL in image:  # déjà une copie : on repart de l'original (nouvelle taille ou format)
+                image = restore_image(image) or image
+            for copy in [im for im in bpy.data.images if im.get(ORIGINAL) == image.name]:
+                restore_image(copy)  # un original déjà réduit : une seule copie à la fois
+            before = image_bytes(image)
+            reduced = reduce_image(image, scene.wonder_tex_max, scene.wonder_tex_format)
+            self.report({"INFO"}, f"{image.name} : {before / MIB:.1f} → {image_bytes(reduced) / MIB:.1f} Mio ({reduced.name}, original gardé)")
+            done += 1
+        self.report({"INFO"}, f"{done} texture(s) remplacée(s) par une copie réduite. Export All pour alléger scene.glb.")
         return {"FINISHED"}
+
+
+class WONDER_OT_restore_texture(bpy.types.Operator):
+    bl_idname = "wonder.restore_texture"
+    bl_label = "Revenir à l'original"
+    bl_description = "Rebranche la texture d'origine à la place de sa copie réduite"
+    bl_options = {"REGISTER", "UNDO"}
+
+    image_name: bpy.props.StringProperty()  # vide = toutes les copies réduites
+
+    def execute(self, context):
+        if self.image_name:
+            copies = [bpy.data.images.get(self.image_name)]
+        else:
+            copies = [im for im in bpy.data.images if ORIGINAL in im and not im.library]
+        done = 0
+        for copy in copies:
+            if copy and ORIGINAL in copy:
+                original = restore_image(copy)
+                if original is None:
+                    self.report({"WARNING"}, f"Original de « {copy.name} » introuvable : copie gardée")
+                    continue
+                done += 1
+        self.report({"INFO"}, f"{done} texture(s) d'origine rebranchée(s). Export All pour mettre à jour scene.glb.")
+        return {"FINISHED"}
+
+
+class WONDER_PT_files(bpy.types.Panel):
+    bl_label = "Poids : textures et fichiers"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Wonder"
+
+    def draw(self, context):
+        layout = self.layout
+        scene = context.scene
+
+        # Fichiers : pour information (aucune limite imposée)
+        col = layout.column(align=True)
+        for label, size in file_weights(scene):
+            mib = size / MIB
+            col.label(text=f"{label} : {mib:.1f} Mio", icon="INFO" if mib > FILE_WARN_MIB else "CHECKMARK")
+        col.label(text="Alléger est un choix : tout ici est réversible.")
+
+        # Textures des objets exportés
+        layout.prop(scene, "wonder_tex_max")
+        layout.prop(scene, "wonder_tex_format", expand=True)
+        images = export_images(scene)
+        heavy = [(im, texture_problems(im, scene.wonder_tex_max)) for im in images if ORIGINAL not in im]
+        heavy = sorted([(im, p) for im, p in heavy if p], key=lambda row: -image_bytes(row[0]))
+        col = layout.column(align=True)
+        total = sum(image_bytes(im) for im in images)
+        col.label(text=f"{len(images)} texture(s) exportée(s), {total / MIB:.1f} Mio")
+        if not heavy:
+            col.label(text="Aucune texture au-delà des limites", icon="CHECKMARK")
+        for image, problems in heavy:
+            row = col.row(align=True)
+            packed = " (dans le .blend)" if image.packed_file else ""
+            row.label(text=f"{image.name} : {', '.join(problems)}{packed}", icon="INFO")
+            if image.library:
+                row.label(text=f"← {bpy.path.basename(image.library.filepath)}", icon="LINKED")
+            else:
+                row.operator(WONDER_OT_reduce_texture.bl_idname, text="Réduire").image_name = image.name
+        if len([im for im, _ in heavy if not im.library]) > 1:
+            layout.operator(WONDER_OT_reduce_texture.bl_idname, text="Tout réduire", icon="IMAGE_DATA").image_name = ""
+
+        # Copies réduites en place : on peut toujours revenir à l'original
+        copies = [im for im in bpy.data.images if ORIGINAL in im and not im.library]
+        if copies:
+            col = layout.column(align=True)
+            col.label(text="Copies réduites utilisées (originaux gardés) :", icon="IMAGE_DATA")
+            for copy in copies:
+                row = col.row(align=True)
+                row.label(text=f"{copy.name} ← {copy[ORIGINAL]}")
+                row.operator(WONDER_OT_restore_texture.bl_idname, text="", icon="LOOP_BACK").image_name = copy.name
+            if len(copies) > 1:
+                col.operator(WONDER_OT_restore_texture.bl_idname, text="Tout revenir aux originaux", icon="LOOP_BACK").image_name = ""
 
 
 class WONDER_PT_weight(bpy.types.Panel):
@@ -912,30 +1306,29 @@ class WONDER_PT_weight(bpy.types.Panel):
         col = layout.column(align=True)
         col.label(text=f"Exporté : {fmt(report['total'])} triangles")
         if not report["heavy"]:
-            col.label(text="Aucun objet trop lourd", icon="CHECKMARK")
+            col.label(text="Aucun objet au-delà de la limite", icon="CHECKMARK")
         for obj, count in report["heavy"]:
             row = col.row(align=True)
-            row.label(text=f"{obj.name} : {fmt(count)}", icon="ERROR")
+            row.label(text=f"{obj.name} : {fmt(count)}", icon="INFO")
             source = source_file(obj)
             if source:
                 row.label(text=f"← {source}", icon="LINKED")
             else:
                 row.operator(WONDER_OT_decimate.bl_idname, text="Alléger").object_name = obj.name
 
-        if report["to_apply"]:
+        if report["lightened"]:
             col = layout.column(align=True)
-            col.label(text="Allégés dans le glb, encore lourds dans le .blend :", icon="INFO")
-            for obj, count in report["to_apply"]:
+            col.label(text="Allégés par Decimate (maillage d'origine gardé) :", icon="MOD_DECIM")
+            for obj, before, after in report["lightened"]:
                 row = col.row(align=True)
-                row.label(text=f"{obj.name} : {fmt(count)}")
-                row.operator(WONDER_OT_apply_decimate.bl_idname).object_name = obj.name
+                row.label(text=f"{obj.name} : {fmt(before)} → {fmt(after)}")
+                row.operator(WONDER_OT_undo_decimate.bl_idname, text="", icon="LOOP_BACK").object_name = obj.name
 
         if report["orphans"]:
             col = layout.column(align=True)
-            col.label(text=f"Maillages lourds inutilisés : {len(report['orphans'])}", icon="ORPHAN_DATA")
+            col.label(text=f"Maillages lourds inutilisés, gardés dans le .blend : {len(report['orphans'])}", icon="ORPHAN_DATA")
             for mesh, count in report["orphans"]:
                 col.label(text=f"   {mesh.name} : {fmt(count)}")
-            col.operator(WONDER_OT_purge.bl_idname, icon="TRASH")
 
 
 class WONDER_PT_lights(bpy.types.Panel):
@@ -1270,7 +1663,8 @@ class WONDER_PT_sim(bpy.types.Panel):
 
 
 CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_bake_export, WONDER_PT_bake,
-           WONDER_OT_decimate, WONDER_OT_apply_decimate, WONDER_OT_purge, WONDER_PT_weight,
+           WONDER_OT_decimate, WONDER_OT_undo_decimate, WONDER_PT_weight,
+           WONDER_OT_reduce_texture, WONDER_OT_restore_texture, WONDER_PT_files,
            WONDER_PT_lights,
            WONDER_OT_state_define, WONDER_OT_state_frame, WONDER_OT_state_clear, WONDER_OT_state_preview,
            WONDER_OT_preview_stop, WONDER_OT_state_mode, WONDER_PT_states,
@@ -1306,6 +1700,16 @@ def register():
         name="Max triangles / objet", default=50000, min=1000, max=1000000,
         description="Au-delà, l'objet est signalé trop lourd (même limite que le contrôle du push)",
     )
+    bpy.types.Scene.wonder_tex_max = bpy.props.IntProperty(
+        name="Texture max (px)", default=2048, min=256, max=8192,
+        description="Côté le plus long d'une texture. Au-delà, elle est signalée (même limite que le contrôle du push)",
+    )
+    bpy.types.Scene.wonder_tex_format = bpy.props.EnumProperty(
+        name="Format", default="JPEG",
+        items=[("JPEG", "JPEG", "Bien plus léger (qualité 90). Choisi par défaut"),
+               ("PNG", "PNG", "Sans perte, plus lourd. Automatique si la texture utilise la transparence")],
+        description="Format des textures réduites",
+    )
     bpy.types.Scene.wonder_sim_state = bpy.props.EnumProperty(
         name="État", default="active",
         items=[(s, s, f"Le tissu joue dans l'action Plant_<couleur>_{s}") for s in STATES],
@@ -1328,6 +1732,8 @@ def unregister():
             bpy.utils.unregister_class(cls)
     del bpy.types.Scene.wonder_bake_size
     del bpy.types.Scene.wonder_tri_limit
+    del bpy.types.Scene.wonder_tex_max
+    del bpy.types.Scene.wonder_tex_format
     del bpy.types.Scene.wonder_sim_state
     del bpy.types.Scene.wonder_sim_mode
     del bpy.types.Scene.wonder_sim_step

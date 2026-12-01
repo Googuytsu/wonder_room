@@ -21,6 +21,7 @@ import {
   STATES,
   framesProperty,
   PLANT_CLIPS,
+  SIZE_LIMITS,
 } from "../src/sceneContract.js";
 
 const arg = process.argv[2];
@@ -42,11 +43,12 @@ function readGltfJson(buffer) {
 }
 
 let gltf;
+let glbBuffer;
 try {
-  const buffer = arg === "-"
+  glbBuffer = arg === "-"
     ? readFileSync(0) // 0 = entrée standard
     : readFileSync(arg ?? fileURLToPath(new URL("../public/models/scene.glb", import.meta.url)));
-  gltf = readGltfJson(buffer);
+  gltf = readGltfJson(glbBuffer);
 } catch (error) {
   console.error(`\n✗ Impossible de lire ${label} : ${error.message}\n`);
   process.exit(1);
@@ -200,6 +202,49 @@ for (const mesh of meshes) {
     const users = nodes.filter((node) => meshes[node.mesh] === mesh).map((node) => node.name);
     warnings.push(`Maillage « ${mesh.name} » (${users.join(", ") || "?"}) : ${fmt(triangles)} triangles, plus de ${fmt(MAX_TRIANGLES_PER_MESH)} : glb lourd, push et chargement lents. Blender → onglet Wonder → Poids de la géométrie → Alléger.`);
   }
+}
+
+// --- 6. Poids : fichier entier et textures. Avertissements seulement : ne bloque jamais le push.
+const MiB = 1024 * 1024;
+const mib = (bytes) => (bytes / MiB).toFixed(1).replace(".", ",");
+if (glbBuffer.length / MiB > SIZE_LIMITS.fileWarnMiB) {
+  warnings.push(`scene.glb pèse ${mib(glbBuffer.length)} Mio : push et chargement de la page lents. Pour alléger (au choix, réversible) : voir les textures ci-dessous.`);
+}
+
+// Le bloc binaire suit le bloc JSON : 4 octets de longueur, 4 de type (« BIN »), puis les données.
+const binStart = 20 + glbBuffer.readUInt32LE(12) + 8;
+const materialsUsing = (imageIndex) => {
+  const textures = new Set((gltf.textures ?? []).flatMap((t, i) => (t.source === imageIndex ? [i] : [])));
+  return (gltf.materials ?? []).filter((m) => [...JSON.stringify(m).matchAll(/"index":(\d+)/g)].some(([, i]) => textures.has(+i))).map((m) => m.name);
+};
+(gltf.images ?? []).forEach((image, index) => {
+  const view = gltf.bufferViews?.[image.bufferView];
+  if (!view) return; // image externe (pas dans le glb)
+  const data = glbBuffer.subarray(binStart + (view.byteOffset ?? 0), binStart + (view.byteOffset ?? 0) + view.byteLength);
+  const { width, height, bits } = imageSize(data);
+  const problems = [];
+  if (Math.max(width, height) > SIZE_LIMITS.texturePx) problems.push(`${width}×${height} px (repère : ${SIZE_LIMITS.texturePx})`);
+  if (view.byteLength > SIZE_LIMITS.textureMiB * MiB) problems.push(`${mib(view.byteLength)} Mio (repère : ${SIZE_LIMITS.textureMiB})`);
+  if (bits === 16) problems.push("PNG 16 bits (8 suffisent)");
+  if (problems.length === 0) return;
+  const users = materialsUsing(index);
+  warnings.push(`Texture « ${image.name ?? index} »${users.length ? ` (${users.join(", ")})` : ""} : ${problems.join(", ")}. Si tu veux alléger : Blender → onglet Wonder → Poids → Réduire (réversible).`);
+});
+
+// Largeur, hauteur (et profondeur d'un PNG) lues dans l'en-tête de l'image.
+function imageSize(data) {
+  if (data[0] === 0x89 && data.toString("ascii", 1, 4) === "PNG") {
+    return { width: data.readUInt32BE(16), height: data.readUInt32BE(20), bits: data[24] };
+  }
+  if (data[0] === 0xff && data[1] === 0xd8) { // JPEG : chercher le marqueur SOF
+    for (let o = 2; o + 9 < data.length; o += 2 + data.readUInt16BE(o + 2)) {
+      const marker = data[o + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return { width: data.readUInt16BE(o + 7), height: data.readUInt16BE(o + 5), bits: 8 };
+      }
+    }
+  }
+  return { width: 0, height: 0, bits: 0 }; // WebP ou format inconnu : seul le poids est vérifié
 }
 
 // --- Résultat

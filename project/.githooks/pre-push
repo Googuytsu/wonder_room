@@ -1,13 +1,18 @@
 #!/bin/sh
-# Hook Git pre-push : refuse d'envoyer un scene.glb qui ne respecte pas le contrat
-# (project/src/sceneContract.js). Activé par « npm install » (script prepare).
+# Hook Git pre-push, activé par « npm install » (script prepare). Avant d'envoyer :
+#   1. il SIGNALE les fichiers lourds envoyés (au-delà de 50 Mio) : simple avertissement,
+#      le push continue, aucun fichier n'est modifié ;
+#   2. il vérifie scene.glb contre le contrat (project/src/sceneContract.js) : seul ce point
+#      peut annuler le push (objet renommé, clip mal rangé…).
 #
 # Git lance ce script depuis la racine du dépôt et lui donne, sur l'entrée standard,
 # une ligne par branche envoyée : <ref locale> <commit local> <ref distante> <commit distant>.
-# On vérifie le scene.glb tel qu'il est DANS le commit envoyé, pas celui du disque.
+# On vérifie les fichiers tels qu'ils sont DANS les commits envoyés, pas ceux du disque.
 # En cas d'urgence : git push --no-verify (saute le contrôle).
+# Seuil : même valeur que SIZE_LIMITS.fileWarnMiB dans project/src/sceneContract.js.
 
 GLB=project/public/models/scene.glb
+WARN_MIB=50
 status=0
 
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -15,11 +20,32 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     *[!0]*) ;;      # commit normal
     *) continue ;;  # que des zéros = suppression d'une branche distante : rien à vérifier
   esac
+
+  # 1. Fichiers lourds parmi ceux des commits que le serveur n'a pas encore (avertissement).
+  case "$remote_sha" in
+    *[!0]*) range="$remote_sha..$local_sha" ;;     # branche existante
+    *) range="$local_sha --not --remotes" ;;       # nouvelle branche ou tag
+  esac
+  # shellcheck disable=SC2086
+  heavy=$(git rev-list --objects $range 2>/dev/null \
+    | git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' \
+    | awk -v warn="$WARN_MIB" '
+        $1 == "blob" && $2 / 1048576 > warn {
+          path = substr($0, length($1) + length($2) + 3)  # le reste de la ligne (chemin avec espaces)
+          printf "  ⚠ %s : %.1f Mio (push long ; pour alléger, au choix : onglet Wonder → Poids)\n", path, $2 / 1048576
+        }')
+  if [ -n "$heavy" ]; then
+    echo ""
+    echo "Fichiers lourds envoyés (le push continue) :"
+    echo "$heavy"
+  fi
+
+  # 2. Contrat de scene.glb
   git cat-file -e "$local_sha:$GLB" 2>/dev/null || continue  # pas de glb dans ce commit
   git show "$local_sha:$GLB" | node project/scripts/check-glb.js - || status=1
 done
 
 if [ "$status" -ne 0 ]; then
-  echo "Push annulé : le scene.glb envoyé ne respecte pas le contrat."
+  echo "Push annulé : le scene.glb envoyé ne respecte pas le contrat (voir les ✗ ci-dessus)."
 fi
 exit $status
