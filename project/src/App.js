@@ -141,12 +141,14 @@ export default class App {
   // Fond et éclairage d'ambiance réglés dans Blender (voir environment.js). Sans réglages dans le
   // glb, on garde ENVIRONMENT_COLOR ci-dessus.
   async applyEnvironment() {
-    this.undoEnvironment = await applyEnvironment({
+    const { undo, backdrop } = await applyEnvironment({
       model: this.model,
       scene: this.scene,
       renderer: this.renderer,
     });
-    if (this.disposed) this.undoEnvironment();
+    this.undoEnvironment = undo;
+    this.backdrop = backdrop; // fond HDRI, dessiné avant la scène dans render()
+    if (this.disposed) undo();
   }
 
   createStations() {
@@ -308,6 +310,7 @@ export default class App {
     this.controls.update();
     for (const station of this.stations) station.button?.update();
     this.updateAnimations();
+    this.backdrop?.render(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera);
   }
 
