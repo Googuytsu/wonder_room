@@ -1,4 +1,4 @@
-// Contrat de noms entre Blender (project/3d_assets/scene.blend) et le code.
+// Contrat de noms entre Blender (project/public/3d_assets/scene.blend) et le code.
 //
 // Lu par :
 //   - l'app (src/App.js, phase 5) pour retrouver les objets et les clips dans scene.glb ;

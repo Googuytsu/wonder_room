@@ -29,7 +29,7 @@ Tanguy veut **apprendre**, pas recevoir du code tout fait. Claude Code doit :
 ```
 wonder_room/                 ← racine Git (fork d'un dépôt d'atelier ECAL)
 ├─ 1.ThreeJSButton … 7.RemoteControl, Demo/   ← exemples de référence, NE PAS MODIFIER
-├─ project/3d_assets/        ← sources .blend (déplacé depuis la racine le 2026-11-30)
+├─ project/public/3d_assets/ ← sources .blend (racine, puis project/, puis public/ le 2026-12-01)
 ├─ project/                  ← SON projet (encore le template Vite de base)
 └─ README.md                 ← tutoriel de l'atelier, utile pour comprendre la Demo
 ```
@@ -58,8 +58,8 @@ wonder_room/                 ← racine Git (fork d'un dépôt d'atelier ECAL)
 1. **OneDrive** : le dépôt **reste** dans OneDrive. En compensation : mettre OneDrive en pause avant un `git pull` ou un export, et savoir reconnaître les copies de conflit (`scene-PC-xxx.blend`). À documenter en phase 7.
 2. **Firebase** : la config est **committée** dans `project/config/firebaseConfig.js`. La sécurité repose sur les règles de la Realtime Database (attention à l'expiration du mode test après 30 jours).
 3. **Fichiers `.blend`** :
-   - une plante = un fichier `project/3d_assets/plant_<id>.blend`, avec **un seul propriétaire** (le collègue de cette couleur) ;
-   - `project/3d_assets/scene.blend` contient l'île, les boutons, les lumières et le placement des plantes, qu'il **lie** (*File → Link*, pas Append) : une nouvelle animation arrive dans la scène à la réouverture ;
+   - une plante = un fichier `project/public/3d_assets/plant_<id>.blend`, avec **un seul propriétaire** (le collègue de cette couleur) ;
+   - `project/public/3d_assets/scene.blend` contient l'île, les boutons, les lumières et le placement des plantes, qu'il **lie** (*File → Link*, pas Append) : une nouvelle animation arrive dans la scène à la réouverture ;
    - `scene.blend` peut être modifié et exporté **par chacun, après s'être annoncé**. Un conflit sur `scene.glb` se règle en refaisant l'export ; seul un conflit sur `scene.blend` fait perdre du travail ;
    - à **tester en début de phase 2** : l'export glTF d'objets liés et animés garde-t-il les noms et les clips ? Sinon, repli sur Append.
 4. **Plantes = machine à états**, avec 4 clips optionnels déduits des noms des actions Blender :
@@ -80,7 +80,7 @@ wonder_room/                 ← racine Git (fork d'un dépôt d'atelier ECAL)
 ## Phase 1 — Structure des dossiers et Git
 
 - Créer `project/public/models/`. C'est **le seul** endroit où vivent les `.glb` exportés.
-- `project/3d_assets/` (d'abord à la racine, déplacé ensuite) contient les **sources** `.blend`, hors de `public/`. Expliquer pourquoi elles ne vont pas dans `public/` : tout ce qui est dans `public/` est copié dans le site final au `npm run build`.
+- `project/public/3d_assets/` contient les **sources** `.blend` (à la racine, puis dans `project/`, puis dans `public/` à la demande de Tanguy le 2026-12-01). Conséquence : comme tout `public/`, elles sont servies par le site et copiées dans `dist/` au `npm run build`.
 - Ajouter au `.gitignore` de la racine :
   ```
   *.blend1
@@ -112,7 +112,7 @@ L'exporter est réglé dans `scene.blend`, la seule scène exportée.
 
 - Tout ce qui s'exporte va dans une collection `EXPORT`.
 - *Collection Properties → Exporters → Add → glTF 2.0*
-- Chemin **relatif** au `.blend` : `//../public/models/scene.glb`
+- Chemin **relatif** au `.blend` : `//../models/scene.glb`
 - Réglages :
   - Format : **glTF Binary (.glb)**
   - Include : **Punctual Lights** ✓ · **Custom Properties** ✓ (réglages des plantes) · Cameras ✗ (la caméra reste en code, `resize()` en dépend)
@@ -122,7 +122,7 @@ L'exporter est réglé dans `scene.blend`, la seule scène exportée.
   - Compression (Draco) : ✗ pour l'instant. On pourra l'ajouter plus tard avec `DRACOLoader`.
 - À chaque fois : **Export All**. Les réglages sont sauvegardés dans le `.blend`.
 
-Si Blender < 4.2 : créer `project/3d_assets/export.py` qui exporte avec ces mêmes réglages, lançable par `blender -b project/3d_assets/scene.blend --python project/3d_assets/export.py`, plus un script npm `export:glb` qui l'appelle.
+Si Blender < 4.2 : créer `project/public/3d_assets/export.py` qui exporte avec ces mêmes réglages, lançable par `blender -b project/public/3d_assets/scene.blend --python project/public/3d_assets/export.py`, plus un script npm `export:glb` qui l'appelle.
 
 Rappels pour Tanguy à mettre dans la doc (phase 7) :
 

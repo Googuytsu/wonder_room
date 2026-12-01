@@ -7,8 +7,8 @@ Aucune ligne de code ne change quand une animation, une position ou une lumière
 
 **Animer sa plante** (chacun la sienne) :
 
-1. Dans `project/3d_assets/plant_<couleur>.blend` : modèle, anime, enregistre.
-2. Ouvre `project/3d_assets/scene.blend` → collection **EXPORT** → *Collection Properties* → *Exporters* → **Export All**.
+1. Dans `project/public/3d_assets/plant_<couleur>.blend` : modèle, anime, enregistre.
+2. Ouvre `project/public/3d_assets/scene.blend` → collection **EXPORT** → *Collection Properties* → *Exporters* → **Export All**.
 3. `git add` de ta `plant_<couleur>.blend` et de `public/models/scene.glb` → `git commit` → `git push`. Le push est contrôlé automatiquement.
 
 **Recevoir les nouveautés** :
@@ -34,12 +34,12 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 
 | Fichier | Rôle | Qui le modifie |
 |---|---|---|
-| `3d_assets/plant_<couleur>.blend` | une plante, centrée sur l'origine, avec ses animations | **son seul propriétaire** |
-| `3d_assets/scene.blend` | île, boutons, soleil, placement des 6 plantes (liées) | chacun, **après avoir prévenu les autres** |
+| `public/3d_assets/plant_<couleur>.blend` | une plante, centrée sur l'origine, avec ses animations | **son seul propriétaire** |
+| `public/3d_assets/scene.blend` | île, boutons, soleil, placement des 6 plantes (liées) | chacun, **après avoir prévenu les autres** |
 | `public/models/scene.glb` | l'export, le seul fichier que charge la page | *Export All* (jamais à la main) |
 | `src/sceneContract.js` | le contrat de noms ci-dessous | rarement |
 
-Les `.blend` sont hors de `public/` : tout ce qui est dans `public/` est publié tel quel avec le site.
+Les `.blend` sont dans `public/3d_assets/` : comme tout `public/`, ils sont servis par le site et copiés dans `dist/` au `npm run build` (téléchargeables par n'importe qui).
 
 ## Le contrat de noms
 
@@ -89,7 +89,7 @@ Tout autre objet de la collection `EXPORT` (île, décor…) est libre : il appa
 Le glTF n'exporte **pas** les nodes procéduraux : seulement des *Image Texture* branchées sur le Principled BSDF. Un matériau procédural non cuit arrive dans la page sans sa texture. L'outil **Wonder** les cuit en images :
 
 1. Vue 3D → barre latérale (**N**) → onglet **Wonder**. Il liste les matériaux à cuire.
-2. **Cuire les textures procédurales** : *Base Color*, *Roughness* et *Normal* procédurales sont cuites (Cycles) en PNG dans `3d_assets/textures/`, puis branchées à la place du procédural. Les nodes procéduraux restent dans le matériau.
+2. **Cuire les textures procédurales** : *Base Color*, *Roughness* et *Normal* procédurales sont cuites (Cycles) en PNG dans `public/3d_assets/textures/`, puis branchées à la place du procédural. Les nodes procéduraux restent dans le matériau.
 3. Pour modifier le procédural : **Revenir au procédural**, modifier, puis recuire.
 4. Dans `scene.blend` : **Cuire + Export All** fait les deux d'un coup.
 5. Committer les PNG de `textures/` avec le `.blend` et `scene.glb`.

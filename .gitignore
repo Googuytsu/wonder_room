@@ -8,7 +8,7 @@
 *.blend@
 
 # Modèles téléchargés (sources externes, lourdes) : pas dans le dépôt
-project/3d_assets/assets/models/
+project/public/3d_assets/assets/models/
 
 # Cache Python (généré quand Blender charge tools/wonder_bake.py)
 __pycache__/
