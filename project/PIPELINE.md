@@ -84,6 +84,24 @@ Tout autre objet de la collection `EXPORT` (île, décor…) est libre : il appa
 - **Faire disparaître un objet** : échelle à 0 avec une interpolation *Constant*.
 - **Lumières** : toutes viennent de `EXPORT`, le code n'en ajoute aucune. Seuls les *Sun* font des ombres. Une force de 1.8 dans Blender = 1.8 dans la page.
 
+## Textures procédurales (Noise, Voronoi, ColorRamp, Bump…)
+
+Le glTF n'exporte **pas** les nodes procéduraux : seulement des *Image Texture* branchées sur le Principled BSDF. Un matériau procédural non cuit arrive dans la page sans sa texture. L'outil **Wonder** les cuit en images :
+
+1. Vue 3D → barre latérale (**N**) → onglet **Wonder**. Il liste les matériaux à cuire.
+2. **Cuire les textures procédurales** : *Base Color*, *Roughness* et *Normal* procédurales sont cuites (Cycles) en PNG dans `3d_assets/textures/`, puis branchées à la place du procédural. Les nodes procéduraux restent dans le matériau.
+3. Pour modifier le procédural : **Revenir au procédural**, modifier, puis recuire.
+4. Dans `scene.blend` : **Cuire + Export All** fait les deux d'un coup.
+5. Committer les PNG de `textures/` avec le `.blend` et `scene.glb`.
+
+À savoir :
+
+- **Un matériau se cuit dans le fichier qui le possède.** Ceux des plantes sont liés dans `scene.blend` : l'onglet les liste comme « à cuire dans leur fichier ». Ouvre `plant_<couleur>.blend` et cuis-les là.
+- L'onglet est chargé par `scene.blend` à l'ouverture, si les scripts sont autorisés (*Preferences → Save & Load → Auto Run Python Scripts*, ou *Allow Execution* dans le bandeau à l'ouverture). Il reste disponible dans les fichiers ouverts ensuite pendant la même session. Pour un `plant_<couleur>.blend` ouvert en premier : *Text Editor → Open* → `tools/wonder_bake.py` → *Run Script*, ou installe ce fichier comme add-on (*Preferences → Add-ons → Install from Disk*).
+- Un objet sans UV reçoit des UV automatiques (*Smart UV Project*). Un matériau partagé par plusieurs objets est cuit avec les UV du premier seulement.
+- Taille réglable dans l'onglet (1024 px par défaut). Chaque texture alourdit `scene.glb` : 3 textures 1024 px ≈ 2 à 4 Mo.
+- *Metallic*, *Emission* et *Alpha* procéduraux ne sont pas cuits.
+
 ## Rendu : ce que le glTF ne transporte pas
 
 Le code n'ajoute **aucun mesh ni aucune lumière**. Il ne règle que trois choses que le glTF n'exporte pas, en haut de `src/App.js` :

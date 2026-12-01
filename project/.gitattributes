@@ -1,3 +1,9 @@
 # Les hooks Git sont des scripts sh : toujours en fins de ligne LF, même sous Windows
 # (avec core.autocrlf=true, Git les écrirait en CRLF et sh ne pourrait plus les lire).
 .githooks/* text eol=lf
+
+# Fichiers 3D : binaires, et deux versions ne se ressemblent pas assez pour que Git gagne à
+# stocker leurs différences (-delta). Il les garde entiers sans chercher : commit et push plus rapides.
+*.blend binary -delta
+*.glb binary -delta
+*.png binary -delta
