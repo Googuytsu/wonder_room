@@ -18,6 +18,9 @@ import {
   modeProperty,
   MAX_TRIANGLES_PER_MESH,
   LIGHT_PROPS,
+  STATES,
+  framesProperty,
+  PLANT_CLIPS,
 } from "../src/sceneContract.js";
 
 const arg = process.argv[2];
@@ -67,23 +70,48 @@ for (const name of REQUIRED_OBJECTS) {
   if (!byName.has(name)) errors.push(`« ${name} » introuvable : renommé ou supprimé dans Blender, ou hors de la collection EXPORT ?`);
 }
 
-// --- 2. Clips : nom valide, et n'animant que des objets de leur plante
-const clipsPerPlant = Object.fromEntries(STATION_IDS.map((id) => [id, []]));
+// --- 2. Clips. Une plante s'anime de deux façons :
+//   - une action par état, nommée Plant_<id>_<état> ;
+//   - « par images » : frames_<état> sur l'Empty, et toutes ses actions (wonder_clips) découpées.
+// Un clip qui n'anime aucune plante est du décor : il boucle dans la page.
+const roots = Object.fromEntries(
+  STATION_IDS.map((id) => [id, byName.get(plantName(id))]).filter(([, index]) => index !== undefined),
+);
+const ranged = {}; // id → noms des actions découpées par images
+for (const [id, index] of Object.entries(roots)) {
+  const extras = nodes[index].extras ?? {};
+  if (STATES.some((state) => framesProperty(state) in extras)) ranged[id] = new Set(Object.keys(extras[PLANT_CLIPS] ?? {}));
+}
+const plantsTouching = (nodeIndices) =>
+  new Set(Object.entries(roots).filter(([, root]) => nodeIndices.some((n) => isInside(n, root))).map(([id]) => id));
+const hasClips = Object.fromEntries(STATION_IDS.map((id) => [id, false]));
+let ambientCount = 0;
+
 for (const animation of animations) {
+  const targets = animation.channels.map((channel) => channel.target.node);
+  const touched = plantsTouching(targets);
   const parsed = parseClipName(animation.name);
-  if (!parsed) {
-    errors.push(`Clip « ${animation.name} » : nom inconnu. Attendu Plant_<couleur>_<idle|enter|active|exit> (action pas renommée ?).`);
+  // À qui appartient ce clip ?
+  let owner = null;
+  if (parsed && !ranged[parsed.id]) owner = parsed.id;
+  else owner = Object.keys(ranged).find((id) => ranged[id].has(animation.name) && touched.has(id)) ?? null;
+
+  if (!owner) {
+    if (touched.size === 0) {
+      ambientCount += 1; // décor de scene.blend
+      continue;
+    }
+    const names = [...touched].map(plantName).join(", ");
+    const hint = [...touched].some((id) => ranged[id])
+      ? "action absente de wonder_clips : ouvre scene.blend avec l'outil chargé (Allow Execution), puis réexporte"
+      : "renomme l'action Plant_<couleur>_<état>, ou indique les images des états (onglet Wonder)";
+    errors.push(`Clip « ${animation.name} » anime ${names} sans en faire partie : ${hint}.`);
     continue;
   }
-  clipsPerPlant[parsed.id].push(parsed.state);
-  const root = byName.get(plantName(parsed.id));
-  if (root === undefined) continue; // déjà signalé au point 1
-  const strangers = new Set();
-  for (const channel of animation.channels) {
-    if (!isInside(channel.target.node, root)) strangers.add(nodes[channel.target.node].name);
-  }
+  hasClips[owner] = true;
+  const strangers = new Set(targets.filter((n) => !isInside(n, roots[owner])).map((n) => nodes[n].name));
   for (const name of strangers) {
-    errors.push(`Clip « ${animation.name} » anime « ${name} », qui n'est pas un enfant de ${plantName(parsed.id)} : three.js ne le trouvera pas.`);
+    errors.push(`Clip « ${animation.name} » anime « ${name} », qui n'est pas un enfant de ${plantName(owner)} : three.js ne le trouvera pas.`);
   }
 }
 
@@ -92,27 +120,35 @@ for (const animation of animations) {
 nodes.forEach((node, index) => {
   const perClip = node.extras?.[LIGHT_PROPS.animation];
   if (!perClip) return;
+  const [plant] = plantsTouching([index]);
   for (const name of Object.keys(perClip)) {
     const parsed = parseClipName(name);
-    if (!parsed) {
-      errors.push(`Lumière « ${node.name} » animée dans « ${name} » : nom inconnu. Attendu Plant_<couleur>_<idle|enter|active|exit>.`);
+    const owner = plant && (ranged[plant] ? ranged[plant].has(name) : parsed?.id === plant) ? plant : null;
+    if (!owner) {
+      errors.push(plant
+        ? `Lumière « ${node.name} » animée dans « ${name} », qui n'est pas une action de ${plantName(plant)} (voir l'erreur du clip ci-dessus).`
+        : `Lumière « ${node.name} » animée dans « ${name} » : doit être un enfant de l'Empty Plant_<couleur> de cette action.`);
       continue;
     }
-    if (!clipsPerPlant[parsed.id].includes(parsed.state)) clipsPerPlant[parsed.id].push(parsed.state);
-    const root = byName.get(plantName(parsed.id));
-    if (root !== undefined && !isInside(index, root)) {
-      errors.push(`Lumière « ${node.name} » animée dans « ${name} » mais pas enfant de ${plantName(parsed.id)} : three.js ne la trouvera pas.`);
-    }
+    hasClips[owner] = true;
   }
 });
 
-// --- 3. Chaque plante : au moins un clip, propriété fade valide
+// --- 3. Chaque plante : au moins un clip, images d'états et propriétés valides
 for (const id of STATION_IDS) {
   const name = plantName(id);
   const index = byName.get(name);
   if (index === undefined) continue;
-  if (clipsPerPlant[id].length === 0) {
-    errors.push(`« ${name} » n'a aucun clip : ses actions sont-elles dans des pistes NLA ?`);
+  if (!hasClips[id]) {
+    errors.push(ranged[id]
+      ? `« ${name} » : images d'états indiquées, mais aucune action de la plante exportée (pistes NLA ? outil chargé dans scene.blend ?).`
+      : `« ${name} » n'a aucun clip : ses actions sont-elles dans des pistes NLA ?`);
+  }
+  for (const state of STATES) {
+    const range = nodes[index].extras?.[framesProperty(state)];
+    if (range === undefined) continue;
+    const valid = Array.isArray(range) && range.length === 2 && range.every(Number.isInteger) && range[0] <= range[1];
+    if (!valid) errors.push(`« ${name} » : ${framesProperty(state)} doit valoir [début, fin] avec début ≤ fin (reçu : ${JSON.stringify(range)}).`);
   }
   const fade = nodes[index].extras?.fade;
   if (fade !== undefined && !(typeof fade === "number" && fade >= 0)) {
@@ -174,4 +210,4 @@ if (errors.length > 0) {
   console.log(`\n${errors.length} erreur(s) : corrige scene.blend ou les plant_<couleur>.blend, refais Export All, puis commit.\n`);
   process.exit(1);
 }
-console.log(`  ✓ ${nodes.length} objets, ${animations.length} clips : conforme au contrat.\n`);
+console.log(`  ✓ ${nodes.length} objets, ${animations.length} clips (dont ${ambientCount} de décor, en boucle) : conforme au contrat.\n`);

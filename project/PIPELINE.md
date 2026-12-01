@@ -39,6 +39,7 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 | `public/models/scene.glb` | l'export, le seul fichier que charge la page | *Export All* (jamais à la main) |
 | `src/sceneContract.js` | le contrat de noms ci-dessous | rarement |
 | `src/lights.js` | lumières : Area, ombres, puissance et couleur animées | rarement |
+| `src/clips.js` | range les clips : états des plantes (par nom ou par images), décor en boucle | rarement |
 
 Les `.blend` sont dans `public/3d_assets/` : comme tout `public/`, ils sont servis par le site et copiés dans `dist/` au `npm run build` (téléchargeables par n'importe qui).
 
@@ -51,7 +52,7 @@ Tout autre objet de la collection `EXPORT` (île, décor…) est libre : il appa
 |---|---|
 | `Button_<couleur>` | un bouton : **un seul mesh, un seul matériau, à lui seul** (le survol change sa couleur) |
 | `Plant_<couleur>` | l'Empty racine d'une plante ; propriétés `fade`, `mode_idle`, `mode_active` (voir ci-dessous) |
-| `Plant_<couleur>_<état>` | une action (= un clip) de la plante, voir les états ci-dessous |
+| `Plant_<couleur>_<état>` | une action (= un clip) de la plante, voir les états ci-dessous. **Pas besoin** si tu indiques les images des états (voir « États de la plante par images ») |
 
 `<couleur>` = `orange`, `pink`, `green`, `black`, `blue`, `red`.
 
@@ -68,8 +69,32 @@ Propriétés personnalisées de l'Empty `Plant_<couleur>` (*Object Properties �
 |---|---|---|
 | `fade` | durée des fondus entre deux états, en secondes | `0.3` |
 | `mode_idle`, `mode_active` | `repeat` (boucle) · `hold` (une fois, reste sur la dernière image) · `pingpong` (aller-retour) | `repeat` |
+| `frames_idle`, `frames_enter`, `frames_active`, `frames_exit` | `[début, fin]` : images de l'état sur la timeline | absentes = une action par état |
 
-Le bouton **Cuire la simulation** de l'onglet Wonder règle `mode_<état>` tout seul (réglage « Fin »). Le contrôle avant push refuse toute autre valeur.
+Pas besoin de les taper : l'onglet **Wonder → États de la plante** les écrit (images et fin des clips). Le contrôle avant push refuse toute autre valeur.
+
+## États de la plante par images
+
+Au lieu de créer 4 actions `Plant_<couleur>_<état>`, tu peux tout animer **sur une seule timeline**, puis indiquer à quelles images commence et finit chaque état. Le système de boutons ne change pas : l'appui joue `enter` puis `active`, le relâchement `exit` puis `idle`.
+
+1. Dans `plant_<couleur>.blend`, anime la plante comme tu veux : une ou plusieurs actions, **nom libre**, chacune dans une piste NLA (muette, c'est OK). Exemple : `idle` de 1 à 48, `enter` de 49 à 72, `active` de 73 à 120, `exit` de 121 à 144.
+2. Onglet **Wonder → États de la plante**, pour chaque état : **Définir**, puis règle **début** et **fin**. Tape-les, ou place la tête de lecture et clique l'horloge à côté du champ.
+3. ▶ joue l'état en boucle dans la timeline (plage d'aperçu, le début/fin de la scène ne change pas). **Arrêter l'aperçu** remet tout comme avant.
+4. Pour `idle` et `active`, choisis la fin : **Stop** (reste sur la dernière image), **Aller-retour** ou **Boucle**.
+5. Enregistre, ouvre `scene.blend` (**Allow Execution** : l'outil y recalcule ce qu'il faut pour la page), *Export All*, puis committe `plant_<couleur>.blend` et `scene.glb`.
+
+À savoir :
+
+- **Un état sans images** est sauté, comme une action absente (voir le tableau des états).
+- **Une même image peut finir un état et commencer le suivant** (`enter` 49–72, `active` 72–120).
+- **Entre deux clés, rien ne bouge** : avant sa première clé et après sa dernière, une action garde sa valeur, comme dans Blender. Une action qui n'anime que `active` laisse donc la pièce à sa pose dans les autres états, sans la faire sauter.
+- Les **tissus cuits** et les **lumières animées** jouent là où ils sont sur la timeline, dans l'état qui contient ces images.
+- `fade` (fondu entre deux états) fonctionne comme avant.
+- Dans `scene.blend`, le panneau montre les images en lecture seule : on les règle dans le fichier de la plante.
+
+## Animations de décor (`scene.blend`)
+
+Toute animation de `scene.blend` qui **ne touche aucune plante** (nuages, eau, oiseaux, décor…) **boucle dès le chargement de la page**, sans bouton. Nom libre, rangée en piste NLA comme les autres. Si une telle animation touche un objet d'une plante, le push est refusé : ces clés vont dans le fichier de la plante.
 
 ## Règles Blender
 
@@ -78,7 +103,7 @@ Le bouton **Cuire la simulation** de l'onglet Wonder règle `mode_<état>` tout 
 - Chaque pièce est un enfant (direct ou non) de l'Empty `Plant_<couleur>` **et** rangée dans la collection `Plant_<couleur>`.
 - La plante reste centrée sur l'origine. Le fil de fer `GUIDE_cloche` (rayon 0,84 m, hauteur 2,34 m) n'est qu'un repère de taille : il n'est pas exporté.
 - **Chaque action doit être dans une piste NLA** (muette, c'est OK). Une action hors piste **n'est pas exportée, sans message**. Pour la modifier : *NLA Editor* → clic sur la bande → **Tab** → modifier → **Tab**.
-- Une action peut animer plusieurs pièces. Chaque clip doit poser toutes les propriétés qu'il veut tenir : si `enter` agrandit la tête et que `active` doit la garder grande, `active` la garde grande aussi. Sinon three.js la remet à sa taille d'origine.
+- Une action peut animer plusieurs pièces. Avec une action par état, chaque clip doit poser toutes les propriétés qu'il veut tenir : si `enter` agrandit la tête et que `active` doit la garder grande, `active` la garde grande aussi. Sinon three.js la remet à sa taille d'origine. (Avec les états par images, c'est automatique.)
 
 **Dans `scene.blend`** :
 
@@ -89,7 +114,7 @@ Le bouton **Cuire la simulation** de l'onglet Wonder règle `mode_<état>` tout 
 **Partout** :
 
 - **Couleurs** : tape-les dans le champ **Hex** du sélecteur de couleur. Blender stocke les couleurs en linéaire ; une valeur sRGB tapée telle quelle donne des teintes délavées dans la page.
-- **Non exporté** : Geometry Nodes animés, particules, *Area lights*, caméras (la caméra est dans le code).
+- **Non exporté** : Geometry Nodes animés, particules, caméras (la caméra est dans le code).
 - **Simulations** : *Cloth* / *Soft Body* → bouton **Cuire la simulation** de l'onglet Wonder (voir plus bas). *Rigid Body* → *Object → Rigid Body → Bake to Keyframes*, puis ranger l'action en piste NLA sous le bon nom.
 - **Faire disparaître un objet** : échelle à 0 avec une interpolation *Constant*.
 - **Lumières** : toutes viennent de `EXPORT` (y compris celles des plantes), le code n'en ajoute aucune. Point, Spot, Sun et Area, ombres selon la case *Shadow* : voir « Lumières » plus bas. Une force de 1.8 dans Blender = 1.8 dans la page.
@@ -202,7 +227,9 @@ Si tu changes l'un de ces réglages dans Blender, il faut changer la constante c
 |---|---|---|
 | Push bloqué : « `Plant_red` introuvable » | objet renommé, supprimé ou sorti de la collection `EXPORT` | remettre le nom exact, refaire *Export All*, `git commit --amend` ou nouveau commit |
 | Push bloqué : « `Plant_red` n'a aucun clip » | actions hors des pistes NLA | les ranger dans une piste NLA (*Push Down*), réexporter |
-| Push bloqué : « Clip « Action.001 » : nom inconnu » | action pas renommée | la renommer `Plant_<couleur>_<état>` |
+| Push bloqué : « Clip « Action.001 » anime Plant_red sans en faire partie » | action de la plante pas renommée, ou rangée dans `scene.blend` | la renommer `Plant_<couleur>_<état>`, ou indiquer les images des états (Wonder → États de la plante) |
+| Push bloqué : « action absente de wonder_clips » | plante découpée par images, exportée sans l'outil chargé | rouvrir `scene.blend`, *Allow Execution*, *Export All* |
+| Une animation de décor ne bouge pas | action hors piste NLA | la ranger dans une piste NLA |
 | Push bloqué : « … n'est pas un enfant de `Plant_red` » | pièce animée sans parent | la rendre enfant de l'Empty (*Ctrl+P*) |
 | La page ne change pas après l'export | serveur lancé avant un changement de `vite.config.js`, ou glb exporté ailleurs | relancer `npm run dev` ; vérifier que `public/models/scene.glb` a changé |
 | La page montre toujours l'ancienne version | cache du navigateur | rechargement forcé : *Ctrl+Shift+R* |

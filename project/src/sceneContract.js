@@ -37,6 +37,15 @@ export const PLANT_DEFAULTS = Object.freeze({
   mode_active: "repeat",
 });
 
+// États découpés par images (onglet Wonder → États de la plante) : propriétés de l'Empty Plant_<id>.
+//   frames_idle = [début, fin], frames_enter, frames_active, frames_exit : écrites par le designer ;
+//   wonder_clips = { action: première image }, wonder_fps : écrites par l'outil, pour retrouver
+//   les images dans les clips du glb (qui commencent tous à 0).
+// Sans aucune propriété frames_*, la plante utilise une action par état (Plant_<id>_<état>).
+export const framesProperty = (state) => `frames_${state}`;
+export const PLANT_CLIPS = "wonder_clips";
+export const PLANT_FPS = "wonder_fps";
+
 // Réglages de lumière que le glTF n'exporte pas : l'onglet Wonder de Blender les écrit en
 // propriétés de l'objet lumière (→ extras du nœud → userData dans three.js).
 export const LIGHT_PROPS = Object.freeze({

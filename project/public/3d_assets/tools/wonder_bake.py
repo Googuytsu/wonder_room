@@ -23,6 +23,10 @@ par défaut, comme le contrôle du push). « Alléger » ajoute un Decimate rég
 Lumières : le glTF exporte Point, Spot et Sun, mais ni les Area ni la case Shadow. L'outil les
 recopie automatiquement en propriétés de l'objet (wonder_shadow, wonder_area), que la page lit.
 
+États de la plante : au lieu d'une action par état (Plant_<couleur>_<état>), on peut tout animer
+sur la timeline et indiquer les images de début et de fin de idle, enter, active et exit
+(propriétés frames_<état> de l'Empty). La page découpe les clips de la plante à ces images.
+
 Utilisation : barre latérale de la vue 3D (N) → onglet « Wonder ».
 Chargé automatiquement par scene.blend, ou : Text Editor → Open → ce fichier → Run Script.
 Peut aussi s'installer comme add-on : Preferences → Add-ons → Install from Disk.
@@ -39,6 +43,7 @@ bl_info = {
 import json
 import math
 import os
+import re
 
 import bpy
 from bpy_extras import anim_utils
@@ -462,26 +467,96 @@ def sync_light(obj):
     animation = light_animation(obj)
     if animation:
         wanted[LIGHT_ANIM] = animation
+    # (n'est plus une Area, n'est plus animée : la propriété est retirée)
+    return write_props(obj, wanted, (LIGHT_SHADOW, LIGHT_AREA, LIGHT_ANIM))
+
+
+def write_props(obj, wanted, managed):
+    """Écrit les propriétés `wanted` qui ont changé, retire celles de `managed` qui n'y sont plus.
+    N'écrire que ce qui change évite de relancer le handler en boucle."""
     changed = False
     for key, value in wanted.items():
         if deep_plain(obj.get(key)) != value:
             obj[key] = value
             changed = True
-    for key in (LIGHT_AREA, LIGHT_ANIM):  # n'est plus une Area, n'est plus animée
+    for key in managed:
         if key in obj and key not in wanted:
             del obj[key]
             changed = True
     return changed
 
 
-def sync_lights(*_args):
-    """Handler (après chaque changement) et timer : synchronise toutes les lumières."""
+# --- États des plantes : images de début et de fin -------------------------------------------
+# Deux façons d'animer une plante :
+#   - une action par état, nommée Plant_<couleur>_<état> (le système d'origine) ;
+#   - tout sur la timeline (une ou plusieurs actions, nom libre), et les images de chaque état
+#     indiquées sur l'Empty : frames_idle = [début, fin], frames_enter, frames_active, frames_exit.
+#     La page découpe alors les clips de la plante à ces images.
+# Le glTF fait commencer chaque clip à 0 sur la première image de son action : l'outil note donc
+# la première image de chaque action (wonder_clips) et les images par seconde (wonder_fps).
+
+FRAMES_PREFIX = "frames_"
+PLANT_CLIPS = "wonder_clips"
+PLANT_FPS = "wonder_fps"
+PLANT_NAME = re.compile(r"^Plant_[a-z]+$")  # l'Empty racine, pas un enfant comme Plant_red_stem
+
+
+def frames_prop(state):
+    return FRAMES_PREFIX + state
+
+
+def state_frames(root):
+    """{état: (début, fin)} des états dont les images sont indiquées."""
+    frames = {}
+    for state in STATES:
+        value = root.get(frames_prop(state))
+        if value is not None and len(value) == 2:
+            frames[state] = (int(value[0]), int(value[1]))
+    return frames
+
+
+def is_ranged(root):
+    return any(frames_prop(state) in root for state in STATES)
+
+
+def plant_actions(root):
+    """Les actions qui animent la plante : l'Empty, ses descendants, leurs données, leurs shape keys."""
+    actions = set()
+    for obj in (root, *root.children_recursive):
+        data = obj.data
+        for owner in (obj, data, getattr(data, "shape_keys", None)):
+            ad = getattr(owner, "animation_data", None) if owner is not None else None
+            if not ad:
+                continue
+            if ad.action:
+                actions.add(ad.action)
+            for track in ad.nla_tracks:
+                actions.update(strip.action for strip in track.strips if strip.action)
+    return sorted(actions, key=lambda action: action.name)
+
+
+def sync_plant(root):
+    """Écrit wonder_clips / wonder_fps sur l'Empty d'une plante découpée par images."""
+    if root.library is not None:
+        return False
+    wanted = {}
+    if is_ranged(root):
+        scene = bpy.context.scene
+        wanted[PLANT_CLIPS] = {a.name: int(round(a.frame_range[0])) for a in plant_actions(root)}
+        wanted[PLANT_FPS] = round(scene.render.fps / scene.render.fps_base, 5)
+    return write_props(root, wanted, (PLANT_CLIPS, PLANT_FPS))
+
+
+def wonder_sync(*_args):
+    """Handler (après chaque changement) et timer : lumières et plantes découpées par images."""
     screen = bpy.context.screen
     if screen and screen.is_animation_playing:
         return None  # pendant la lecture, les valeurs animées changent à chaque image : on attend
     for obj in bpy.data.objects:
         if obj.type == "LIGHT":
             sync_light(obj)
+        elif obj.type == "EMPTY" and PLANT_NAME.match(obj.name):
+            sync_plant(obj)
     return None  # pour bpy.app.timers : ne pas relancer
 
 
@@ -495,9 +570,9 @@ def sim_modifier(obj):
 
 
 def plant_root(obj):
-    """L'Empty Plant_<couleur> dont l'objet est un descendant, ou None."""
+    """L'Empty Plant_<couleur> dont l'objet est un descendant (ou l'Empty lui-même), ou None."""
     while obj:
-        if obj.type == "EMPTY" and obj.name.startswith("Plant_"):
+        if obj.type == "EMPTY" and PLANT_NAME.match(obj.name):
             return obj
         obj = obj.parent
     return None
@@ -656,7 +731,8 @@ def bake_sim(context, obj, state, step, mode="hold"):
     strip.action_slot = slot
     track.mute = True
     ad.action = None
-    loop = set_loop_mode(root, state, mode)
+    # Découpe par images : la fin des clips se règle dans « États de la plante », pas ici.
+    loop = None if is_ranged(root) else set_loop_mode(root, state, mode)
     return (f"{obj.name} : {len(blocks)} shape keys (images {start} à {end}, pas de {step}) → {action.name}"
             + (f" ; {loop}" if loop else ""))
 
@@ -715,7 +791,7 @@ class WONDER_OT_bake_export(bpy.types.Operator):
         result = bpy.ops.wonder.bake_textures()
         if "FINISHED" not in result:
             return {"CANCELLED"}
-        sync_lights()
+        wonder_sync()
         export = bpy.data.collections["EXPORT"]
         layer =context.view_layer.layer_collection.children.get("EXPORT")
         if layer:
@@ -906,6 +982,212 @@ class WONDER_PT_lights(bpy.types.Panel):
             layout.label(text="Ombre de Point = 6 rendus par image : à limiter", icon="INFO")
 
 
+def panel_plant(context):
+    """La plante à régler : celle de l'objet actif, sinon la seule du fichier (plant_<couleur>.blend)."""
+    root = plant_root(context.active_object)
+    if root:
+        return root
+    roots = [o for o in context.scene.objects if o.type == "EMPTY" and PLANT_NAME.match(o.name)]
+    return roots[0] if len(roots) == 1 else None
+
+
+def editable_plant(context, operator):
+    root = panel_plant(context)
+    if not root:
+        operator.report({"ERROR"}, "Sélectionne un objet de la plante (Empty Plant_<couleur>)")
+    elif not is_local(root):
+        operator.report({"ERROR"}, f"{root.name} est liée : règle ses états dans son fichier plant_<couleur>.blend")
+        root = None
+    return root
+
+
+def set_state_frames(root, state, start, end):
+    prop = frames_prop(state)
+    root[prop] = [int(start), int(max(start, end))]
+    root.id_properties_ui(prop).update(
+        description=f"Images de début et de fin de l'état {state} (lu par la page)", min=0, step=1,
+    )
+
+
+class WONDER_OT_state_define(bpy.types.Operator):
+    bl_idname = "wonder.state_define"
+    bl_label = "Définir"
+    bl_description = "Indique les images de cet état (à partir de l'image courante), à ajuster ensuite"
+    bl_options = {"REGISTER", "UNDO"}
+
+    state: bpy.props.StringProperty()
+
+    def execute(self, context):
+        root = editable_plant(context, self)
+        if not root:
+            return {"CANCELLED"}
+        start = context.scene.frame_current
+        set_state_frames(root, self.state, start, start + 24)
+        wonder_sync()
+        return {"FINISHED"}
+
+
+class WONDER_OT_state_frame(bpy.types.Operator):
+    bl_idname = "wonder.state_frame"
+    bl_label = "Image courante"
+    bl_description = "Met l'image courante de la timeline comme début (ou fin) de cet état"
+    bl_options = {"REGISTER", "UNDO"}
+
+    state: bpy.props.StringProperty()
+    end: bpy.props.BoolProperty()
+
+    def execute(self, context):
+        root = editable_plant(context, self)
+        if not root or self.state not in state_frames(root):
+            return {"CANCELLED"}
+        start, end = state_frames(root)[self.state]
+        frame = context.scene.frame_current
+        if self.end:
+            set_state_frames(root, self.state, min(start, frame), frame)
+        else:
+            set_state_frames(root, self.state, frame, max(end, frame))
+        return {"FINISHED"}
+
+
+class WONDER_OT_state_clear(bpy.types.Operator):
+    bl_idname = "wonder.state_clear"
+    bl_label = "Retirer"
+    bl_description = "Retire cet état : la page le saute (comme une action absente)"
+    bl_options = {"REGISTER", "UNDO"}
+
+    state: bpy.props.StringProperty()
+
+    def execute(self, context):
+        root = editable_plant(context, self)
+        if not root:
+            return {"CANCELLED"}
+        root.pop(frames_prop(self.state), None)
+        wonder_sync()
+        return {"FINISHED"}
+
+
+class WONDER_OT_state_preview(bpy.types.Operator):
+    bl_idname = "wonder.state_preview"
+    bl_label = "Aperçu"
+    bl_description = "Joue cet état en boucle dans la timeline (plage d'aperçu, sans toucher au début/fin de la scène)"
+
+    state: bpy.props.StringProperty()
+
+    def execute(self, context):
+        root = panel_plant(context)
+        frames = state_frames(root).get(self.state) if root else None
+        if not frames:
+            return {"CANCELLED"}
+        scene = context.scene
+        scene.use_preview_range = True
+        scene.frame_preview_start, scene.frame_preview_end = frames
+        scene.frame_set(frames[0])
+        if not context.screen.is_animation_playing:
+            bpy.ops.screen.animation_play()
+        return {"FINISHED"}
+
+
+class WONDER_OT_preview_stop(bpy.types.Operator):
+    bl_idname = "wonder.preview_stop"
+    bl_label = "Arrêter l'aperçu"
+    bl_description = "Arrête la lecture et retire la plage d'aperçu"
+
+    def execute(self, context):
+        if context.screen.is_animation_playing:
+            bpy.ops.screen.animation_cancel(restore_frame=False)
+        context.scene.use_preview_range = False
+        return {"FINISHED"}
+
+
+class WONDER_OT_state_mode(bpy.types.Operator):
+    bl_idname = "wonder.state_mode"
+    bl_label = "Fin du clip"
+    bl_description = "Comment se termine idle / active dans la page"
+    bl_options = {"REGISTER", "UNDO"}
+
+    state: bpy.props.StringProperty()
+    mode: bpy.props.StringProperty()
+
+    def execute(self, context):
+        root = editable_plant(context, self)
+        if not root:
+            return {"CANCELLED"}
+        set_loop_mode(root, self.state, self.mode)
+        return {"FINISHED"}
+
+
+class WONDER_PT_states(bpy.types.Panel):
+    bl_label = "États de la plante"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Wonder"
+
+    MODE_LABELS = {"hold": "Stop", "pingpong": "Aller-retour", "repeat": "Boucle"}
+    DEFAULT_MODE = "repeat"  # PLANT_DEFAULTS de src/sceneContract.js
+
+    def draw(self, context):
+        layout = self.layout
+        root = panel_plant(context)
+        if not root:
+            layout.label(text="Sélectionne un objet de la plante.", icon="INFO")
+            return
+        editable = is_local(root)
+        frames = state_frames(root)
+        layout.label(text=root.name, icon="OUTLINER_OB_EMPTY")
+        if not editable:
+            source = bpy.path.basename(root.override_library.reference.library.filepath) \
+                if root.override_library and root.override_library.reference.library else "son fichier"
+            layout.label(text=f"Liée : à régler dans {source}", icon="LINKED")
+        if not frames:
+            layout.label(text="Sans images : une action par état (Plant_x_idle…)", icon="INFO")
+
+        for state in STATES:
+            box = layout.box()
+            row = box.row(align=True)
+            prop = frames_prop(state)
+            if state in frames:
+                start, end = frames[state]
+                if editable:
+                    row.label(text=state)
+                    row.prop(root, f'["{prop}"]', index=0, text="")
+                    row.operator(WONDER_OT_state_frame.bl_idname, text="", icon="TIME").state = state
+                    row.prop(root, f'["{prop}"]', index=1, text="")
+                    op = row.operator(WONDER_OT_state_frame.bl_idname, text="", icon="TIME")
+                    op.state, op.end = state, True
+                    row.operator(WONDER_OT_state_preview.bl_idname, text="", icon="PLAY").state = state
+                    row.operator(WONDER_OT_state_clear.bl_idname, text="", icon="X").state = state
+                else:
+                    row.label(text=f"{state} : images {start} à {end}")
+                    row.operator(WONDER_OT_state_preview.bl_idname, text="", icon="PLAY").state = state
+                if start > end:
+                    box.label(text="Début après la fin !", icon="ERROR")
+            else:
+                row.label(text=f"{state} : —")
+                if editable:
+                    row.operator(WONDER_OT_state_define.bl_idname, icon="ADD").state = state
+            # Fin du clip (idle et active tournent en continu) : pour les deux façons d'animer.
+            if state in LOOPING_STATES and (state in frames or not frames):
+                current = root.get(f"mode_{state}", self.DEFAULT_MODE)
+                row = box.row(align=True)
+                row.enabled = editable
+                for mode, label in self.MODE_LABELS.items():
+                    op = row.operator(WONDER_OT_state_mode.bl_idname, text=label, depress=(current == mode))
+                    op.state, op.mode = state, mode
+
+        if context.scene.use_preview_range:
+            layout.operator(WONDER_OT_preview_stop.bl_idname, icon="PAUSE")
+        if frames:
+            col = layout.column(align=True)
+            clips = root.get(PLANT_CLIPS)
+            if not clips:
+                col.label(text="Aucune action dans la plante : rien à découper", icon="ERROR")
+            else:
+                col.label(text="Actions découpées (première image) :", icon="ACTION")
+                for name, first in clips.items():
+                    col.label(text=f"   {name} ({first})")
+            col.label(text="enter et exit : une fois. Une image peut finir un état et en commencer un autre.")
+
+
 class WONDER_OT_sim_bake(bpy.types.Operator):
     bl_idname = "wonder.bake_simulation"
     bl_label = "Cuire la simulation"
@@ -965,17 +1247,23 @@ class WONDER_PT_sim(bpy.types.Panel):
         col = layout.column(align=True)
         col.label(text=f"{obj.name} : {sim.name}", icon="MOD_CLOTH")
         col.label(text=f"Images {sim.point_cache.frame_start} à {sim.point_cache.frame_end}")
-        if root:
+        ranged = root is not None and is_ranged(root)
+        if ranged:
+            # Plante découpée par images : le tissu joue là où il est sur la timeline.
+            col.label(text="Plante découpée par images (États de la plante) :", icon="ACTION")
+            col.label(text=f"   le tissu joue aux images {sim.point_cache.frame_start} à {sim.point_cache.frame_end}")
+        elif root:
             col.label(text=f"Action : {root.name}_{context.scene.wonder_sim_state}", icon="ACTION")
         else:
             col.label(text="Pas enfant d'un Empty Plant_<couleur> !", icon="ERROR")
         if baked:
             col.label(text=f"Cuit : {baked} shape keys", icon="SHAPEKEY_DATA")
-        layout.prop(context.scene, "wonder_sim_state")
-        if context.scene.wonder_sim_state in LOOPING_STATES:
-            layout.prop(context.scene, "wonder_sim_mode")
-        else:
-            layout.label(text="enter / exit : une fois, reste sur la dernière image")
+        if not ranged:
+            layout.prop(context.scene, "wonder_sim_state")
+            if context.scene.wonder_sim_state in LOOPING_STATES:
+                layout.prop(context.scene, "wonder_sim_mode")
+            else:
+                layout.label(text="enter / exit : une fois, reste sur la dernière image")
         layout.prop(context.scene, "wonder_sim_step")
         layout.operator(WONDER_OT_sim_bake.bl_idname, icon="RENDER_ANIMATION")
         layout.operator(WONDER_OT_sim_clear.bl_idname, icon="TRASH")
@@ -983,13 +1271,17 @@ class WONDER_PT_sim(bpy.types.Panel):
 
 CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_bake_export, WONDER_PT_bake,
            WONDER_OT_decimate, WONDER_OT_apply_decimate, WONDER_OT_purge, WONDER_PT_weight,
-           WONDER_PT_lights, WONDER_OT_sim_bake, WONDER_OT_sim_clear, WONDER_PT_sim)
+           WONDER_PT_lights,
+           WONDER_OT_state_define, WONDER_OT_state_frame, WONDER_OT_state_clear, WONDER_OT_state_preview,
+           WONDER_OT_preview_stop, WONDER_OT_state_mode, WONDER_PT_states,
+           WONDER_OT_sim_bake, WONDER_OT_sim_clear, WONDER_PT_sim)
 
 
 def remove_handler():
     # Par le nom : une version précédente de l'outil (rechargée) a une autre fonction du même nom.
+    # (sync_lights : nom du handler dans les versions précédentes.)
     handlers = bpy.app.handlers.depsgraph_update_post
-    for handler in [h for h in handlers if getattr(h, "__name__", "") == sync_lights.__name__]:
+    for handler in [h for h in handlers if getattr(h, "__name__", "") in {"sync_lights", wonder_sync.__name__}]:
         handlers.remove(handler)
 
 
@@ -1003,9 +1295,9 @@ def register():
             bpy.utils.unregister_class(cls)
         bpy.utils.register_class(cls)
     remove_handler()
-    bpy.app.handlers.depsgraph_update_post.append(sync_lights)
+    bpy.app.handlers.depsgraph_update_post.append(wonder_sync)
     # Première synchronisation dès que Blender a fini de charger (bpy.data n'est pas modifiable ici).
-    bpy.app.timers.register(sync_lights, first_interval=0.1)
+    bpy.app.timers.register(wonder_sync, first_interval=0.1)
     bpy.types.Scene.wonder_bake_size = bpy.props.IntProperty(
         name="Taille (px)", default=1024, min=64, max=8192,
         description="Largeur et hauteur des textures cuites",

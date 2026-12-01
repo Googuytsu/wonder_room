@@ -5,12 +5,12 @@ import Button3D from "./Button3D.js";
 import Plant from "./Plant.js";
 import RemoteControl from "./RemoteControl.js";
 import { prepareLights, addLightTracks } from "./lights.js";
+import { sortClips } from "./clips.js";
 import {
   MODEL_URL,
   STATION_IDS,
   plantName,
   buttonName,
-  parseClipName,
 } from "./sceneContract.js";
 
 // Tout ce qui se voit vient de scene.glb (donc de Blender). Le code n'ajoute AUCUN mesh ni
@@ -172,26 +172,22 @@ export default class App {
   }
 
   createAnimations() {
-    // Ranger les clips par plante : "Plant_red_enter" → clipsById.red.enter
-    const clipsById = Object.fromEntries(STATION_IDS.map((id) => [id, {}]));
-    for (const clip of this.clips) {
-      const parsed = parseClipName(clip.name);
-      if (!parsed) {
-        console.warn(`Clip « ${clip.name} » ignoré : le nom attendu est Plant_<couleur>_<idle|enter|active|exit>.`);
-        continue;
-      }
-      clipsById[parsed.id][parsed.state] = clip;
-    }
+    // Les états de chaque plante (par images ou une action par état) et les boucles de décor.
+    const { plants, ambient } = sortClips(this.model, this.clips);
 
     for (const station of this.stations) {
       const root = this.findObject(plantName(station.id));
       if (!root) continue;
-      const clips = clipsById[station.id];
+      const clips = plants[station.id] ?? {};
       if (Object.keys(clips).length === 0) {
         console.warn(`« ${root.name} » n'a aucun clip : actions absentes des pistes NLA dans Blender ?`);
       }
       station.animation = new Plant({ root, clips });
     }
+
+    // Décor (animations de scene.blend qui ne touchent aucune plante) : boucle dès le chargement.
+    this.ambientMixer = new THREE.AnimationMixer(this.model);
+    for (const clip of ambient) this.ambientMixer.clipAction(clip).play();
   }
 
   // Les lumières sont celles de scene.blend et des plantes (voir lights.js) : Point, Spot, Sun,
@@ -273,6 +269,7 @@ export default class App {
     for (const station of this.stations) {
       station.animation?.update(delta);
     }
+    this.ambientMixer?.update(delta);
   }
 
   resize() {
@@ -321,6 +318,7 @@ export default class App {
       station.button?.dispose();
       station.animation?.dispose();
     }
+    this.ambientMixer?.stopAllAction();
     if (this.model) App.disposeObject(this.model);
     this.environmentTexture?.dispose();
     this.renderer.dispose();
