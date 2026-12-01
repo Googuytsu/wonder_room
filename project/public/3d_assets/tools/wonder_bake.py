@@ -11,6 +11,11 @@ Image Texture branchées sur le Principled BSDF. Cet outil :
 Un matériau ne se cuit que dans le .blend qui le possède : les matériaux des plantes, liés dans
 scene.blend, se cuisent dans leur plant_<couleur>.blend.
 
+Simulations de tissu (Cloth, Soft Body) : le glTF n'exporte pas non plus leur cache. « Cuire la
+simulation » capture la forme du tissu toutes les N images en shape keys, les anime en fondu dans
+l'action Plant_<couleur>_<état> (rangée en piste NLA) et désactive le modifier. « Supprimer la
+cuisson » retire ces shape keys et réactive le modifier pour modifier la simulation.
+
 Utilisation : barre latérale de la vue 3D (N) → onglet « Wonder ».
 Chargé automatiquement par scene.blend, ou : Text Editor → Open → ce fichier → Run Script.
 Peut aussi s'installer comme add-on : Preferences → Add-ons → Install from Disk.
@@ -28,6 +33,7 @@ import json
 import os
 
 import bpy
+from bpy_extras import anim_utils
 
 PROP = "wonder_bake"        # propriété du matériau : branchements procéduraux d'origine (JSON)
 PREFIX = "WB_"              # nodes ajoutés par l'outil
@@ -39,6 +45,10 @@ PASSES = {
     "Roughness": {"type": "ROUGHNESS", "suffix": "roughness", "colorspace": "Non-Color"},
     "Normal": {"type": "NORMAL", "suffix": "normal", "colorspace": "Non-Color"},
 }
+
+SIM_TYPES = {"CLOTH", "SOFT_BODY"}  # modifiers de simulation qu'on sait cuire en shape keys
+SIM_PREFIX = "sim_"                  # shape keys créées par l'outil : sim_0001, sim_0003…
+STATES = ("idle", "enter", "active", "exit")
 
 
 # --- Analyse des matériaux ---------------------------------------------------------------
@@ -257,6 +267,168 @@ def bake_scene(context, size):
     return done, skipped
 
 
+# --- Simulation de tissu → shape keys ------------------------------------------------------
+
+def sim_modifier(obj):
+    """Le premier modifier Cloth ou Soft Body de l'objet, ou None."""
+    if not obj or obj.type != "MESH":
+        return None
+    return next((m for m in obj.modifiers if m.type in SIM_TYPES), None)
+
+
+def plant_root(obj):
+    """L'Empty Plant_<couleur> dont l'objet est un descendant, ou None."""
+    while obj:
+        if obj.type == "EMPTY" and obj.name.startswith("Plant_"):
+            return obj
+        obj = obj.parent
+    return None
+
+
+def sim_key_count(obj):
+    key = obj.data.shape_keys if obj and obj.type == "MESH" else None
+    return sum(kb.name.startswith(SIM_PREFIX) for kb in key.key_blocks) if key else 0
+
+
+def clear_sim(obj):
+    """Retire les shape keys sim_*, leurs courbes et leur piste NLA, et réactive la simulation."""
+    key = obj.data.shape_keys
+    removed = 0
+    if key:
+        ad = key.animation_data
+        if ad:
+            used = []
+            if ad.action:
+                used.append((ad.action, ad.action_slot))
+            for track in ad.nla_tracks:
+                used += [(s.action, s.action_slot) for s in track.strips if s.action]
+            for action, slot in used:
+                bag = anim_utils.action_get_channelbag_for_slot(action, slot) if slot else None
+                if bag:
+                    for fc in [fc for fc in bag.fcurves if f'["{SIM_PREFIX}' in fc.data_path]:
+                        bag.fcurves.remove(fc)
+            # Retirer seulement les pistes devenues vides (une animation de shape keys faite à la
+            # main, dans une autre piste ou la même action, est conservée).
+            for track in list(ad.nla_tracks):
+                empty = True
+                for strip in track.strips:
+                    bag = anim_utils.action_get_channelbag_for_slot(strip.action, strip.action_slot) \
+                        if strip.action and strip.action_slot else None
+                    if bag and len(bag.fcurves):
+                        empty = False
+                if empty:
+                    ad.nla_tracks.remove(track)
+            if ad.action:
+                bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot) if ad.action_slot else None
+                if not bag or not len(bag.fcurves):
+                    ad.action = None
+        for kb in [kb for kb in key.key_blocks if kb.name.startswith(SIM_PREFIX)]:
+            obj.shape_key_remove(kb)
+            removed += 1
+        if len(key.key_blocks) <= 1:  # il ne reste que Basis : plus besoin de shape keys
+            obj.shape_key_clear()
+    for mod in obj.modifiers:
+        if mod.type in SIM_TYPES:
+            mod.show_viewport = mod.show_render = True
+    return removed
+
+
+def bake_sim(context, obj, state, step):
+    """Capture la simulation en shape keys et les anime dans l'action Plant_<couleur>_<état>."""
+    scene = context.scene
+    sim = sim_modifier(obj)
+    root = plant_root(obj)
+    if not sim:
+        raise RuntimeError(f"« {obj.name} » n'a pas de modifier Cloth ou Soft Body.")
+    if not root:
+        raise RuntimeError(f"« {obj.name} » doit être un enfant (direct ou non) de l'Empty Plant_<couleur>.")
+    if not is_local(obj.data):
+        raise RuntimeError(f"« {obj.name} » est lié depuis un autre fichier : cuis-le dans ce fichier-là.")
+    action_name = f"{root.name}_{state}"
+
+    clear_sim(obj)  # repartir de la simulation (recuisson)
+
+    # Les modifiers APRÈS la simulation (ex. Subdivision) changeraient le nombre de sommets :
+    # on les coupe pendant la capture. Ceux AVANT doivent être appliqués (voir l'erreur plus bas).
+    index = list(obj.modifiers).index(sim)
+    after = [m for m in obj.modifiers[index + 1:] if m.show_viewport]
+    for mod in after:
+        mod.show_viewport = False
+
+    start, end = sim.point_cache.frame_start, sim.point_cache.frame_end
+    count = len(obj.data.vertices)
+    saved_frame = scene.frame_current
+    shapes = []
+    try:
+        # Un tissu se calcule de proche en proche : on passe par TOUTES les images depuis le début.
+        for frame in range(start, end + 1):
+            scene.frame_set(frame)
+            if (frame - start) % step and frame != end:
+                continue
+            evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
+            mesh = evaluated.to_mesh()
+            if len(mesh.vertices) != count:
+                evaluated.to_mesh_clear()
+                raise RuntimeError(
+                    f"« {obj.name} » change de nombre de sommets pendant la simulation : applique les "
+                    "modifiers placés AVANT le Cloth (ex. Subdivision), puis recuis."
+                )
+            coords = [0.0] * (count * 3)
+            mesh.vertices.foreach_get("co", coords)
+            evaluated.to_mesh_clear()
+            shapes.append((frame, coords))
+    finally:
+        for mod in after:
+            mod.show_viewport = True
+        scene.frame_set(saved_frame)
+
+    # Une shape key par image capturée (coordonnées locales, relatives à Basis).
+    if not obj.data.shape_keys:
+        obj.shape_key_add(name="Basis", from_mix=False)
+    key = obj.data.shape_keys
+    blocks = []
+    for frame, coords in shapes:
+        block = obj.shape_key_add(name=f"{SIM_PREFIX}{frame:04d}", from_mix=False)
+        block.data.foreach_set("co", coords)
+        block.value = 0.0
+        blocks.append((frame, block))
+
+    # La simulation a fini son travail : ce sont maintenant les shape keys qui déforment le tissu.
+    sim.show_viewport = sim.show_render = False
+
+    # Animation : chaque shape key monte à 1 sur son image et redescend à 0 sur les voisines,
+    # en ligne droite : le tissu passe en fondu d'une forme capturée à la suivante.
+    action = bpy.data.actions.get(action_name) or bpy.data.actions.new(action_name)
+    ad = key.animation_data_create()
+    ad.action = action  # crée au besoin un slot « Key » dans l'action (actions à slots)
+    frames = [frame for frame, _ in blocks]
+    for i, (frame, block) in enumerate(blocks):
+        points = [(frame, 1.0)]
+        if i > 0:
+            points.insert(0, (frames[i - 1], 0.0))
+        if i < len(blocks) - 1:
+            points.append((frames[i + 1], 0.0))
+        for at, value in points:
+            block.value = value
+            block.keyframe_insert("value", frame=at)
+        block.value = 0.0
+    bag = anim_utils.action_get_channelbag_for_slot(action, ad.action_slot)
+    for fc in bag.fcurves:
+        if f'["{SIM_PREFIX}' in fc.data_path:
+            for point in fc.keyframe_points:
+                point.interpolation = "LINEAR"
+
+    # Ranger l'action dans une piste NLA muette, comme les autres actions des plantes.
+    slot = ad.action_slot
+    track = ad.nla_tracks.new()
+    track.name = action.name
+    strip = track.strips.new(action.name, int(frames[0]), action)
+    strip.action_slot = slot
+    track.mute = True
+    ad.action = None
+    return f"{obj.name} : {len(blocks)} shape keys (images {start} à {end}, pas de {step}) → {action.name}"
+
+
 # --- Interface -----------------------------------------------------------------------------
 
 def report_lines(operator, title, done, skipped):
@@ -351,7 +523,78 @@ class WONDER_PT_bake(bpy.types.Panel):
             layout.operator(WONDER_OT_bake_export.bl_idname, icon="EXPORT")
 
 
-CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_bake_export, WONDER_PT_bake)
+class WONDER_OT_sim_bake(bpy.types.Operator):
+    bl_idname = "wonder.bake_simulation"
+    bl_label = "Cuire la simulation"
+    bl_description = ("Capture le tissu en shape keys toutes les N images, les anime dans l'action "
+                      "Plant_<couleur>_<état> (piste NLA) et désactive le modifier de simulation")
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return sim_modifier(context.active_object) is not None
+
+    def execute(self, context):
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        scene = context.scene
+        try:
+            message = bake_sim(context, context.active_object, scene.wonder_sim_state, scene.wonder_sim_step)
+        except RuntimeError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        self.report({"INFO"}, message)
+        return {"FINISHED"}
+
+
+class WONDER_OT_sim_clear(bpy.types.Operator):
+    bl_idname = "wonder.clear_simulation"
+    bl_label = "Supprimer la cuisson"
+    bl_description = "Retire les shape keys sim_* et leur animation, et réactive la simulation pour la modifier"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return sim_key_count(context.active_object) > 0
+
+    def execute(self, context):
+        removed = clear_sim(context.active_object)
+        self.report({"INFO"}, f"{removed} shape keys retirées, simulation réactivée")
+        return {"FINISHED"}
+
+
+class WONDER_PT_sim(bpy.types.Panel):
+    bl_label = "Simulation de tissu"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "Wonder"
+
+    def draw(self, context):
+        layout = self.layout
+        obj = context.active_object
+        sim = sim_modifier(obj)
+        baked = sim_key_count(obj)
+        if not sim:
+            layout.label(text="Sélectionne un objet avec un modifier Cloth.", icon="INFO")
+            return
+        root = plant_root(obj)
+        col = layout.column(align=True)
+        col.label(text=f"{obj.name} : {sim.name}", icon="MOD_CLOTH")
+        col.label(text=f"Images {sim.point_cache.frame_start} à {sim.point_cache.frame_end}")
+        if root:
+            col.label(text=f"Action : {root.name}_{context.scene.wonder_sim_state}", icon="ACTION")
+        else:
+            col.label(text="Pas enfant d'un Empty Plant_<couleur> !", icon="ERROR")
+        if baked:
+            col.label(text=f"Cuit : {baked} shape keys", icon="SHAPEKEY_DATA")
+        layout.prop(context.scene, "wonder_sim_state")
+        layout.prop(context.scene, "wonder_sim_step")
+        layout.operator(WONDER_OT_sim_bake.bl_idname, icon="RENDER_ANIMATION")
+        layout.operator(WONDER_OT_sim_clear.bl_idname, icon="TRASH")
+
+
+CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_bake_export, WONDER_PT_bake,
+           WONDER_OT_sim_bake, WONDER_OT_sim_clear, WONDER_PT_sim)
 
 
 def register():
@@ -365,6 +608,15 @@ def register():
         name="Taille (px)", default=1024, min=64, max=8192,
         description="Largeur et hauteur des textures cuites",
     )
+    bpy.types.Scene.wonder_sim_state = bpy.props.EnumProperty(
+        name="État", default="active",
+        items=[(s, s, f"Le tissu joue dans l'action Plant_<couleur>_{s}") for s in STATES],
+        description="Dans quel état de la plante la simulation doit jouer",
+    )
+    bpy.types.Scene.wonder_sim_step = bpy.props.IntProperty(
+        name="1 image sur", default=2, min=1, max=10,
+        description="Capturer une image sur N : plus N est grand, plus le glb est léger (et le mouvement moins précis)",
+    )
 
 
 def unregister():
@@ -372,6 +624,8 @@ def unregister():
         if getattr(bpy.types, cls.__name__, None) is not None:
             bpy.utils.unregister_class(cls)
     del bpy.types.Scene.wonder_bake_size
+    del bpy.types.Scene.wonder_sim_state
+    del bpy.types.Scene.wonder_sim_step
 
 
 if __name__ == "__main__":

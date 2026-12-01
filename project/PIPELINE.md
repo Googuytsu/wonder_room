@@ -80,7 +80,7 @@ Tout autre objet de la collection `EXPORT` (île, décor…) est libre : il appa
 
 - **Couleurs** : tape-les dans le champ **Hex** du sélecteur de couleur. Blender stocke les couleurs en linéaire ; une valeur sRGB tapée telle quelle donne des teintes délavées dans la page.
 - **Non exporté** : Geometry Nodes animés, particules, *Area lights*, caméras (la caméra est dans le code).
-- **Simulations** : *Cloth* / *Soft Body* → *Physics → Cache → Bake*, puis *Save as Shape Key*, puis désactiver le modifier. *Rigid Body* → *Object → Rigid Body → Bake to Keyframes*.
+- **Simulations** : *Cloth* / *Soft Body* → bouton **Cuire la simulation** de l'onglet Wonder (voir plus bas). *Rigid Body* → *Object → Rigid Body → Bake to Keyframes*, puis ranger l'action en piste NLA sous le bon nom.
 - **Faire disparaître un objet** : échelle à 0 avec une interpolation *Constant*.
 - **Lumières** : toutes viennent de `EXPORT`, le code n'en ajoute aucune. Seuls les *Sun* font des ombres. Une force de 1.8 dans Blender = 1.8 dans la page.
 
@@ -101,6 +101,23 @@ Le glTF n'exporte **pas** les nodes procéduraux : seulement des *Image Texture*
 - Un objet sans UV reçoit des UV automatiques (*Smart UV Project*). Un matériau partagé par plusieurs objets est cuit avec les UV du premier seulement.
 - Taille réglable dans l'onglet (1024 px par défaut). Chaque texture alourdit `scene.glb` : 3 textures 1024 px ≈ 2 à 4 Mo.
 - *Metallic*, *Emission* et *Alpha* procéduraux ne sont pas cuits.
+
+## Simulations de tissu (Cloth, Soft Body)
+
+Le glTF n'exporte pas non plus le cache d'une simulation : sans cuisson, le tissu arrive figé dans sa forme de départ. Le panneau **Simulation de tissu** de l'onglet Wonder le transforme en *shape keys*, que le glTF exporte et que three.js joue comme n'importe quel clip.
+
+1. Dans `plant_<couleur>.blend`, règle la simulation : modifier *Cloth*, objets *Collision*, plage d'images dans *Physics → Cache*.
+2. Sélectionne l'objet tissu. Dans l'onglet **Wonder → Simulation de tissu**, choisis l'**état** (`idle`, `enter`, `active` ou `exit`) et **1 image sur N**.
+3. **Cuire la simulation** : la simulation est rejouée, la forme du tissu est capturée toutes les N images en shape keys `sim_…`, animées en fondu dans l'action `Plant_<couleur>_<état>` (rangée en piste NLA), et le modifier *Cloth* est désactivé.
+4. Pour modifier la simulation : **Supprimer la cuisson** (le *Cloth* se réactive), modifier, puis recuire.
+5. Enregistre, puis *Export All* dans `scene.blend`.
+
+À savoir :
+
+- Le tissu doit être un **enfant de l'Empty `Plant_<couleur>`** (et rangé dans sa collection) : l'action prend son nom.
+- Si l'action existe déjà (ex. une tige qui tourne en `active`), le tissu **s'y ajoute** : un seul clip anime les deux.
+- **Poids** : chaque image capturée stocke une copie de tous les sommets. Garde un tissu léger, augmente « 1 image sur N » (2 ou 3), et mets le tissu en *Shade Smooth* : en *Shade Flat*, le glTF duplique les sommets à chaque face (441 sommets dans Blender → 1 600 dans le glb).
+- Les modifiers placés **avant** le *Cloth* qui changent le nombre de sommets (ex. *Subdivision*) doivent être appliqués avant de cuire. Ceux placés **après** sont ignorés pendant la capture.
 
 ## Rendu : ce que le glTF ne transporte pas
 
