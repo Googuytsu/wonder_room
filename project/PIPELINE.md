@@ -39,6 +39,8 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 | `public/models/scene.glb` | l'export, le seul fichier que charge la page | *Export All* (jamais à la main) |
 | `src/sceneContract.js` | le contrat de noms ci-dessous | rarement |
 | `src/lights.js` | lumières : Area, ombres, puissance et couleur animées | rarement |
+| `src/moss.js` | mousse en brins sur l'objet « Mousse » (d'après iMoss, CC BY-NC) ; valeurs par défaut `MOSS_DEFAULTS` | pour changer l'aspect par défaut |
+| `src/mossPanel.js` | panneau de réglage de la mousse (touche H, lil-gui) | rarement |
 | `src/environment.js` | fond et éclairage d'ambiance (HDRI, couleur, image) réglés dans Blender | rarement |
 | `src/clips.js` | range les clips : états des plantes (par nom ou par images), décor en boucle | rarement |
 
@@ -240,6 +242,17 @@ Le glTF n'exporte ni le *World* ni le fond. Ils se règlent dans **`scene.blend`
 - **Prévisualiser dans Blender** construit un *World* « WONDER_World » d'après ces réglages et l'utilise (vue *Rendu*) : l'HDRI éclaire, la caméra voit le fond de la page. Le *World* d'avant est gardé : la flèche retour le remet.
 - L'orientation de l'HDRI est la même dans Blender et dans la page (vérifié par un rendu dans chacun).
 - Sans réglages (ancien `scene.glb`), la page garde son fond blanc par défaut.
+
+## Mousse en brins
+
+Dans la page, l'objet **`Mousse`** de `scene.blend` est couvert de brins de mousse animés par le vent, au lieu de sa texture. C'est une adaptation de **iMoss** de Hieu Le ([github.com/ledhieu/imoss](https://github.com/ledhieu/imoss)), sous licence **CC BY-NC 4.0** : on peut l'utiliser et la modifier **en citant l'auteur** (fait dans `src/moss.js`), **jamais dans un usage commercial**.
+
+- **Dans Blender** : il suffit d'un objet nommé exactement `Mousse` dans `EXPORT`. Sa forme compte, son matériau non : dans la page, il devient le fond sombre sous les brins.
+- Les brins poussent sur toute sa surface, orientés selon ses normales, en mèches qui se suivent, plus longs sur les flancs. Leur taille suit celle de l'objet.
+- **Réglages : touche H** dans la page, qui affiche ou cache le panneau (caché par défaut). Longueur, mèches, vent et couleurs changent en direct ; densité et taille des brins reconstruisent la mousse. Quand le résultat te plaît : **Copier les réglages**, puis colle le bloc à la place de `MOSS_DEFAULTS` en haut de `src/moss.js`, et ces valeurs deviennent celles par défaut. **Revenir aux valeurs par défaut** annule tes essais. Les réglages du panneau ne sont pas gardés au rechargement de la page.
+- Coût : environ 40 000 brins pour le rocher actuel, négligeable au rendu (~1 ms par image).
+- La mousse garde les couleurs et l'éclairage d'iMoss (lumière du dessus et contre-jour intégrés) : elle ne reçoit ni les lumières de la scène, ni les ombres.
+- Branchée dans `src/main.js` (après le chargement de `scene.glb`) : `App.js` n'est pas modifié. Sans objet `Mousse`, rien ne change.
 
 ## Rendu : ce que le glTF ne transporte pas
 

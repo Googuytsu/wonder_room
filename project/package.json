@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "firebase": "^11.10.0",
+    "lil-gui": "^0.20.0",
     "three": "^0.187.0"
   }
 }
