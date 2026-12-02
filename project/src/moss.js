@@ -17,18 +17,18 @@ export const MOSS_OBJECT = "Mousse"; // nom de l'objet dans Blender
 // Valeurs par défaut : le panneau (touche H) permet de les régler, puis « Copier les réglages »
 // donne le bloc à coller ici.
 export const MOSS_DEFAULTS = {
-  density: 1255000, // brins pour une surface équivalente à la boule d'iMoss (iMoss : 125 000)
-  maxBlades: 220000, // plafond, quelle que soit la densité
-  bladeHeight: 0.1, // dimensions pour une boule de rayon 3 (iMoss : 0.4 × 0.1), à l'échelle de l'objet
-  bladeWidth: 0.035,
-  windSpeed: 1.1,
-  windAmplitude: 0.05,
+  density: 1020000, // brins pour une surface équivalente à la boule d'iMoss (iMoss : 125 000)
+  maxBlades: 290000, // plafond, quelle que soit la densité
+  bladeHeight: 0.05, // dimensions pour une boule de rayon 3 (iMoss : 0.4 × 0.1), à l'échelle de l'objet
+  bladeWidth: 0.04,
+  windSpeed: 0,
+  windAmplitude: 0,
   lengthMultiplier: 0.65, // iMoss : 1.2
-  clumpStrength: 0, // mèches (iMoss : 0.4)
-  baseColor: "#020a01", // racine des brins
-  tipColor: "#49b71a", // pointe des brins
+  clumpStrength: 0.03, // mèches (iMoss : 0.4)
+  baseColor: "#c5f2c4", // racine des brins
+  tipColor: "#252d24", // pointe des brins
   showSource: false, // afficher l'objet « Mousse » de Blender sous les brins
-  underColor: "#2a5d0e", // sa couleur, s'il est affiché
+  underColor: "#a7e387", // sa couleur, s'il est affiché
 };
 
 const IMOSS_RADIUS = 3; // rayon de la boule d'iMoss : ses réglages sont faits pour cette taille

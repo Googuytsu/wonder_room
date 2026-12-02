@@ -96,6 +96,8 @@ def exportable(socket):
     node = socket.links[0].from_node
     if node.type == "TEX_IMAGE":
         return True
+    if node.type == "VERTEX_COLOR" and socket.name == "Base Color":
+        return True  # couleur de sommets : le glTF l'exporte telle quelle (COLOR_0)
     if node.type == "NORMAL_MAP":
         color = node.inputs["Color"].links
         return not color or color[0].from_node.type == "TEX_IMAGE"
