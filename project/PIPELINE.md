@@ -39,6 +39,7 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 | `public/models/scene.glb` | l'export, le seul fichier que charge la page | *Export All* (jamais à la main) |
 | `src/sceneContract.js` | le contrat de noms ci-dessous | rarement |
 | `src/lights.js` | lumières : Area, ombres, puissance et couleur animées | rarement |
+| `src/evaporate.js` | évaporation de la plante verte (Geometry Nodes « Evaporate » refaits dans la page) | si l'effet change dans Blender |
 | `src/moss.js` | mousse en brins sur l'objet « Mousse » (d'après iMoss, CC BY-NC) ; valeurs par défaut `MOSS_DEFAULTS` | pour changer l'aspect par défaut |
 | `src/mossPanel.js` | panneau de réglage de la mousse (touche H, lil-gui) | rarement |
 | `src/environment.js` | fond et éclairage d'ambiance (HDRI, couleur, image) réglés dans Blender | rarement |
@@ -253,6 +254,16 @@ Dans la page, l'objet **`Mousse`** de `scene.blend` est couvert de brins de mous
 - Coût : environ 40 000 brins pour le rocher actuel, négligeable au rendu (~1 ms par image).
 - La mousse garde les couleurs et l'éclairage d'iMoss (lumière du dessus et contre-jour intégrés) : elle ne reçoit ni les lumières de la scène, ni les ombres.
 - Branchée dans `src/main.js` (après le chargement de `scene.glb`) : `App.js` n'est pas modifié. Sans objet `Mousse`, rien ne change.
+
+## Évaporation de la plante verte (Geometry Nodes refaits dans la page)
+
+Dans `plant_green.blend`, la plante s'évapore en bulles puis se reforme grâce à des **Geometry Nodes** (groupes « Evaporate » sur `Plant_green_1` et `Plant_green_2`), pilotés par l'Empty **`Plant_green_ctrl`** : son X fait évaporer la plante (de l'extérieur vers le centre), son Y la reforme (du centre vers l'extérieur), son Z (= l'image, par un driver) fait dériver les bulles. Le glTF n'exporte pas des Geometry Nodes animés : **`src/evaporate.js` refait exactement le même calcul dans la page** (shaders), branché dans `src/main.js`.
+
+- **Ce qui part dans le glb** : les deux plantes (maillage d'origine), le contrôleur et son animation (x, y), et pour chaque plante une propriété **`evaporate`** qui recopie les valeurs des Geometry Nodes (rayon, décalage, durée, montée, dérive, densité, taille des bulles…).
+- **États** (propriétés `frames_*` de `Plant_green`) : `idle` 1–30 (plante entière), `enter` 31–133 (elle s'évapore), `active` 134–252 (bulles en suspension), `exit` 253–356 (elle se reforme). Réglables dans l'onglet Wonder → États de la plante.
+- **Si tu changes une valeur dans les Geometry Nodes**, recopie-la dans la propriété `evaporate` de la plante (*Object Properties → Custom Properties*), sinon la page garde l'ancienne. Si tu changes leur logique (nouveaux nodes), il faut adapter `src/evaporate.js`.
+- Dans `scene.blend`, l'aperçu Blender de l'effet peut être décalé : les Geometry Nodes lisent la position du contrôleur dans le monde, qui inclut le placement de la plante. La page, elle, utilise la position relative à `Plant_green` (comme dans `plant_green.blend`).
+- Le temps (Z) vient de l'horloge de la page : le driver « image » de Blender n'est pas exporté.
 
 ## Rendu : ce que le glTF ne transporte pas
 
