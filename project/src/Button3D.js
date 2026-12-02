@@ -1,5 +1,10 @@
 import * as THREE from "three";
 
+// Boutons survolés, par canvas. Tous les boutons partagent le même curseur : s'il était réglé par
+// chaque bouton à tour de rôle, le dernier mis à jour l'emporterait (et remettrait la flèche
+// alors qu'un autre est survolé). Le curseur est une main dès qu'au moins un bouton est survolé.
+const hoveredByCanvas = new WeakMap();
+
 export default class Button3D extends EventTarget {
   /**
    * Rend cliquable un mesh existant, venu de scene.glb : le bouton n'est jamais construit en code.
@@ -89,10 +94,19 @@ export default class Button3D extends EventTarget {
 
     const hovered = this.isHit(this.pointerEvent);
     this.mesh.material.color.copy(hovered ? this.colors.hover : this.colors.normal);
-    this.domElement.style.cursor = hovered ? "pointer" : this.defaultCursor;
+    this.setHovered(hovered);
+  }
+
+  setHovered(hovered) {
+    if (!hoveredByCanvas.has(this.domElement)) hoveredByCanvas.set(this.domElement, new Set());
+    const hoveredButtons = hoveredByCanvas.get(this.domElement);
+    if (hovered) hoveredButtons.add(this);
+    else hoveredButtons.delete(this);
+    this.domElement.style.cursor = hoveredButtons.size > 0 ? "pointer" : this.defaultCursor;
   }
 
   dispose() {
+    this.setHovered(false);
     for (const [type, handler] of Object.entries(this.handlers)) {
       this.domElement.removeEventListener(type, handler);
     }

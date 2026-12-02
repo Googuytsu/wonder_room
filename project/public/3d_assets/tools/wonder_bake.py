@@ -962,6 +962,34 @@ def sync_environment(scene):
     return write_props(col, {ENV_PROP: environment_settings(scene)}, (ENV_PROP,))
 
 
+def ensure_environment_files(scene):
+    """Les fichiers d'environnement utilisés (HDRI, image de fond) doivent exister dans
+    environment/ pour que la page les charge. Un HDRI pris dans BlenderKit ou Poliigon sur une
+    autre machine n'existe souvent que *empaqueté* dans le .blend : on l'écrit alors à sa place.
+    Renvoie (écrits, manquants)."""
+    written, missing = [], []
+    used = []
+    if scene.wonder_env_mode == "hdri" or scene.wonder_bg_mode == "hdri":
+        used.append(scene.wonder_env_file)
+    if scene.wonder_bg_mode == "image":
+        used.append(scene.wonder_bg_image)
+    for path in filter(None, used):
+        target = bpy.path.abspath(path)
+        if os.path.isfile(target):
+            continue
+        name = os.path.basename(target.replace("\\", "/"))
+        image = next((im for im in bpy.data.images
+                      if im.packed_file and os.path.basename(im.filepath.replace("\\", "/")) == name), None)
+        if image is None:
+            missing.append(name)
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as f:
+            f.write(image.packed_file.data)
+        written.append(name)
+    return written, missing
+
+
 def srgb_to_linear(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
@@ -1378,6 +1406,11 @@ class WONDER_OT_bake_export(bpy.types.Operator):
         for exporter in export.exporters:
             for message in apply_fast_export(exporter.export_properties):
                 self.report({"INFO"}, message + " (enregistre scene.blend pour le garder)")
+        written, missing = ensure_environment_files(context.scene)
+        for name in written:
+            self.report({"INFO"}, f"Fond : {name} écrit dans 3d_assets/environment/ (il n'était qu'empaqueté) : committe-le")
+        for name in missing:
+            self.report({"WARNING"}, f"Fond : {name} introuvable (ni dans environment/, ni empaqueté) : la page ne l'affichera pas")
         layer =context.view_layer.layer_collection.children.get("EXPORT")
         if layer:
             context.view_layer.active_layer_collection = layer
@@ -2060,6 +2093,9 @@ class WONDER_PT_environment(bpy.types.Panel):
             row.operator(WONDER_OT_choose_env_file.bl_idname, text="", icon="FILEBROWSER").target = "env"
             if scene.wonder_env_file and not public_url(scene.wonder_env_file):
                 box.label(text="Hors de public/ : la page ne le trouvera pas", icon="ERROR")
+            elif scene.wonder_env_file and not os.path.isfile(bpy.path.abspath(scene.wonder_env_file)):
+                box.label(text="Fichier absent d'environment/ : Cuire + Export All", icon="ERROR")
+                box.label(text="   l'écrira s'il est empaqueté, sinon rechoisis-le")
             box.operator(WONDER_OT_env_from_world.bl_idname, icon="IMPORT")
         if scene.wonder_env_mode == "hdri":
             box.prop(scene, "wonder_env_strength")

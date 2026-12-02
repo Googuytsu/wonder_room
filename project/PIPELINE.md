@@ -239,6 +239,7 @@ Le glTF n'exporte ni le *World* ni le fond. Ils se règlent dans **`scene.blend`
 
 - **Éclairage d'ambiance** : *Aucun* (seules les lumières de la scène, comme jusqu'ici) ou *HDRI* : **Choisir un fichier…** (`.hdr`, `.exr`, ou `.jpg` / `.png`), **Force**, **Rotation**. **Reprendre l'HDRI du World** récupère l'HDRI, la force et la rotation du *World* actuel.
 - **Fond de la page** : *Couleur* (couleur unie), *HDRI* (l'HDRI de l'éclairage, visible, avec **Flou** et **Luminosité**), *Image* (une image fixe derrière la 3D, comme un fond CSS) ou *Transparent* (le fond HTML de la page).
+- **HDRI pris dans BlenderKit ou Poliigon** (directement dans le *World*) : il n'est souvent qu'empaqueté dans le `.blend`, avec un chemin vers l'ordinateur de la personne qui l'a pris. **Cuire + Export All** l'écrit alors dans `environment/` (et le signale) ; le panneau marque en rouge un fichier absent. **Committe les fichiers de `environment/` que tu utilises**, sinon la page des autres ne les trouvera pas.
 - Les fichiers choisis sont **copiés** dans `public/3d_assets/environment/` (l'original n'est pas touché) : committe-les avec `scene.blend` et `scene.glb`. Un HDRI pèse vite lourd : préfère du 2k (quelques Mo).
 - **Prévisualiser dans Blender** construit un *World* « WONDER_World » d'après ces réglages et l'utilise (vue *Rendu*) : l'HDRI éclaire, la caméra voit le fond de la page. Le *World* d'avant est gardé : la flèche retour le remet.
 - L'orientation de l'HDRI est la même dans Blender et dans la page (vérifié par un rendu dans chacun).
