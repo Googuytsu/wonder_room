@@ -1316,6 +1316,25 @@ def fix_export_paths(col):
     return old
 
 
+# Export rapide. Pour chaque image de chaque action, l'exporteur recalcule toute la scène (tous les
+# os des squelettes, les maillages déformés) : des dizaines de minutes avec les squelettes des
+# plantes. On n'échantillonne qu'une image sur 2 (three.js interpole entre elles) et on met de côté
+# les autres objets pendant l'échantillonnage.
+EXPORT_FRAME_STEP = 2
+
+
+def apply_fast_export(props):
+    """Règle l'exporteur pour un export rapide. Renvoie la liste des réglages changés."""
+    changed = []
+    if getattr(props, "export_frame_step", EXPORT_FRAME_STEP) != EXPORT_FRAME_STEP:
+        props.export_frame_step = EXPORT_FRAME_STEP
+        changed.append(f"Sampling Rate : 1 image sur {EXPORT_FRAME_STEP}")
+    if hasattr(props, "export_optimize_disable_viewport") and not props.export_optimize_disable_viewport:
+        props.export_optimize_disable_viewport = True
+        changed.append("« Disable viewport for other objects » activé")
+    return changed
+
+
 class WONDER_OT_fix_export_path(bpy.types.Operator):
     bl_idname = "wonder.fix_export_path"
     bl_label = "Remettre le chemin du projet"
@@ -1353,6 +1372,12 @@ class WONDER_OT_bake_export(bpy.types.Operator):
         # Un chemin d'export d'une autre machine ou vers un autre fichier : la page ne verrait rien.
         for path in fix_export_paths(export):
             self.report({"WARNING"}, f"Chemin d'export corrigé : {path} → {EXPORT_PATH} (enregistre scene.blend pour le garder)")
+        # Export des animations : pour chaque image, Blender recalcule toute la scène, y compris les
+        # maillages déformés (squelettes, modifiers lourds), dont l'échantillonnage n'a pas besoin.
+        # Cette option de l'exporteur les met de côté pendant ce temps : export bien plus rapide.
+        for exporter in export.exporters:
+            for message in apply_fast_export(exporter.export_properties):
+                self.report({"INFO"}, message + " (enregistre scene.blend pour le garder)")
         layer =context.view_layer.layer_collection.children.get("EXPORT")
         if layer:
             context.view_layer.active_layer_collection = layer
