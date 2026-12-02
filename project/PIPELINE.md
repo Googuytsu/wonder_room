@@ -73,6 +73,7 @@ Propriétés personnalisées de l'Empty `Plant_<couleur>` (*Object Properties �
 |---|---|---|
 | `fade` | durée des fondus entre deux états, en secondes | `0.3` |
 | `mode_idle`, `mode_active` | `repeat` (boucle) · `hold` (une fois, reste sur la dernière image) · `pingpong` (aller-retour) | `repeat` |
+| `direction_idle`, `direction_enter`, `direction_active`, `direction_exit` | `forward` (du début à la fin) · `backward` (de la fin au début) | `forward` |
 | `frames_idle`, `frames_enter`, `frames_active`, `frames_exit` | `[début, fin]` : images de l'état sur la timeline | absentes = une action par état |
 
 Pas besoin de les taper : l'onglet **Wonder → États de la plante** les écrit (images et fin des clips). Le contrôle avant push refuse toute autre valeur.
@@ -84,8 +85,9 @@ Au lieu de créer 4 actions `Plant_<couleur>_<état>`, tu peux tout animer **sur
 1. Dans `plant_<couleur>.blend`, anime la plante comme tu veux : une ou plusieurs actions, **nom libre**, chacune dans une piste NLA (muette, c'est OK). Exemple : `idle` de 1 à 48, `enter` de 49 à 72, `active` de 73 à 120, `exit` de 121 à 144.
 2. Onglet **Wonder → États de la plante**, pour chaque état : **Définir**, puis règle **début** et **fin**. Tape-les, ou place la tête de lecture et clique l'horloge à côté du champ.
 3. ▶ joue l'état en boucle dans la timeline (plage d'aperçu, le début/fin de la scène ne change pas). **Arrêter l'aperçu** remet tout comme avant.
-4. Pour `idle` et `active`, choisis la fin : **Stop** (reste sur la dernière image), **Aller-retour** ou **Boucle**.
-5. Enregistre, ouvre `scene.blend` (**Allow Execution** : l'outil y recalcule ce qu'il faut pour la page), *Export All*, puis committe `plant_<couleur>.blend` et `scene.glb`.
+4. Pour chaque état, choisis le **sens de lecture** : **Avant** (du début à la fin, par défaut) ou **Arrière** (de la fin au début, ex. `exit` = `enter` à l'envers ; propriété `direction_<état>`). L'aperçu ▶ joue dans le même sens.
+5. Pour `idle` et `active`, choisis la fin : **Stop** (reste sur la dernière image), **Aller-retour** ou **Boucle**.
+6. Enregistre, ouvre `scene.blend` (**Allow Execution** : l'outil y recalcule ce qu'il faut pour la page), *Export All*, puis committe `plant_<couleur>.blend` et `scene.glb`.
 
 À savoir :
 

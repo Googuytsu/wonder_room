@@ -14,6 +14,8 @@ import {
   buttonName,
   parseClipName,
   LOOP_MODES,
+  DIRECTIONS,
+  directionProperty,
   LOOPING_STATES,
   modeProperty,
   MAX_TRIANGLES_PER_MESH,
@@ -147,6 +149,10 @@ for (const id of STATION_IDS) {
       : `« ${name} » n'a aucun clip : ses actions sont-elles dans des pistes NLA ?`);
   }
   for (const state of STATES) {
+    const direction = nodes[index].extras?.[directionProperty(state)];
+    if (direction !== undefined && !DIRECTIONS.includes(direction)) {
+      errors.push(`« ${name} » : ${directionProperty(state)} doit valoir ${DIRECTIONS.join(" ou ")} (reçu : ${JSON.stringify(direction)}).`);
+    }
     const range = nodes[index].extras?.[framesProperty(state)];
     if (range === undefined) continue;
     const valid = Array.isArray(range) && range.length === 2 && range.every(Number.isInteger) && range[0] <= range[1];

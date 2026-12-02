@@ -29,12 +29,19 @@ export const LOOP_MODES = Object.freeze(["repeat", "hold", "pingpong"]);
 export const LOOPING_STATES = Object.freeze(["idle", "active"]);
 export const modeProperty = (state) => `mode_${state}`; // propriété sur l'Empty : mode_idle, mode_active
 
+// Sens de lecture de chaque état, réglable par plante (onglet Wonder → États de la plante) :
+//   forward  : du début à la fin (par défaut)
+//   backward : de la fin au début (ex. exit = enter joué à l'envers)
+export const DIRECTIONS = Object.freeze(["forward", "backward"]);
+export const directionProperty = (state) => `direction_${state}`; // propriété sur l'Empty
+
 // Valeurs utilisées quand l'Empty Plant_<id> n'a pas la propriété personnalisée
 // (dans three.js, les propriétés personnalisées de Blender arrivent dans object.userData).
 export const PLANT_DEFAULTS = Object.freeze({
   fade: 0.3, // durée du fondu entre deux états, en secondes
   mode_idle: "repeat",
   mode_active: "repeat",
+  direction: "forward",
 });
 
 // États découpés par images (onglet Wonder → États de la plante) : propriétés de l'Empty Plant_<id>.

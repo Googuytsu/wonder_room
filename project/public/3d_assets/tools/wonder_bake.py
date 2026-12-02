@@ -1804,9 +1804,11 @@ class WONDER_OT_state_preview(bpy.types.Operator):
         scene = context.scene
         scene.use_preview_range = True
         scene.frame_preview_start, scene.frame_preview_end = frames
-        scene.frame_set(frames[0])
-        if not context.screen.is_animation_playing:
-            bpy.ops.screen.animation_play()
+        backward = root.get(f"direction_{self.state}") == "backward"
+        scene.frame_set(frames[1] if backward else frames[0])
+        if context.screen.is_animation_playing:
+            bpy.ops.screen.animation_cancel(restore_frame=False)
+        bpy.ops.screen.animation_play(reverse=backward)  # même sens que dans la page
         return {"FINISHED"}
 
 
@@ -1836,6 +1838,28 @@ class WONDER_OT_state_mode(bpy.types.Operator):
         if not root:
             return {"CANCELLED"}
         set_loop_mode(root, self.state, self.mode)
+        return {"FINISHED"}
+
+
+class WONDER_OT_state_direction(bpy.types.Operator):
+    bl_idname = "wonder.state_direction"
+    bl_label = "Sens de lecture"
+    bl_description = "Joue cet état du début à la fin (avant) ou de la fin au début (arrière) dans la page"
+    bl_options = {"REGISTER", "UNDO"}
+
+    state: bpy.props.StringProperty()
+    direction: bpy.props.StringProperty()
+
+    def execute(self, context):
+        root = editable_plant(context, self)
+        if not root:
+            return {"CANCELLED"}
+        prop = f"direction_{self.state}"
+        if self.direction == "forward":
+            root.pop(prop, None)  # avant = valeur par défaut : pas besoin de propriété
+        else:
+            root[prop] = self.direction
+            root.id_properties_ui(prop).update(description="Sens de lecture dans la page : forward ou backward")
         return {"FINISHED"}
 
 
@@ -1888,6 +1912,14 @@ class WONDER_PT_states(bpy.types.Panel):
                 row.label(text=f"{state} : —")
                 if editable:
                     row.operator(WONDER_OT_state_define.bl_idname, icon="ADD").state = state
+            # Sens de lecture : pour les deux façons d'animer.
+            if state in frames or not frames:
+                current_dir = root.get(f"direction_{state}", "forward")
+                row = box.row(align=True)
+                row.enabled = editable
+                for direction, label, icon in (("forward", "Avant", "FORWARD"), ("backward", "Arrière", "BACK")):
+                    op = row.operator(WONDER_OT_state_direction.bl_idname, text=label, icon=icon, depress=(current_dir == direction))
+                    op.state, op.direction = state, direction
             # Fin du clip (idle et active tournent en continu) : pour les deux façons d'animer.
             if state in LOOPING_STATES and (state in frames or not frames):
                 current = root.get(f"mode_{state}", self.DEFAULT_MODE)
@@ -2132,7 +2164,7 @@ CLASSES = (WONDER_OT_bake, WONDER_OT_restore, WONDER_OT_fix_export_path, WONDER_
            WONDER_OT_choose_env_file, WONDER_OT_world_preview, WONDER_OT_world_restore,
            WONDER_OT_env_from_world, WONDER_PT_environment,
            WONDER_OT_state_define, WONDER_OT_state_frame, WONDER_OT_state_clear, WONDER_OT_state_preview,
-           WONDER_OT_preview_stop, WONDER_OT_state_mode, WONDER_PT_states,
+           WONDER_OT_preview_stop, WONDER_OT_state_mode, WONDER_OT_state_direction, WONDER_PT_states,
            WONDER_OT_sim_bake, WONDER_OT_sim_clear, WONDER_PT_sim)
 
 

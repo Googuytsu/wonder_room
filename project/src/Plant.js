@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PLANT_DEFAULTS, LOOPING_STATES, modeProperty } from "./sceneContract.js";
+import { PLANT_DEFAULTS, LOOPING_STATES, modeProperty, directionProperty } from "./sceneContract.js";
 
 /**
  * Une plante venue de scene.glb, pilotée comme une petite machine à états.
@@ -46,6 +46,10 @@ export default class Plant {
       } else {
         action.setLoop(THREE.LoopRepeat, Infinity);
       }
+      // Sens de lecture (direction_<état>, réglé dans Blender) : à l'envers, le temps recule ;
+      // le clip part de sa fin (voir goTo) et « finished » arrive quand il atteint le début.
+      const direction = root.userData[directionProperty(state)] ?? PLANT_DEFAULTS.direction;
+      action.timeScale = direction === "backward" ? -1 : 1;
       this.actions[state] = action;
     }
 
@@ -78,6 +82,7 @@ export default class Plant {
 
     if (next) {
       next.reset(); // repartir du début, annuler un fondu en cours
+      if (next.timeScale < 0) next.time = next.getClip().duration; // à l'envers : partir de la fin
       next.play();
       if (previous) previous.crossFadeTo(next, fade, false);
       else if (fade > 0) next.fadeIn(fade);
