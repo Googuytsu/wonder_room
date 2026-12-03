@@ -7,6 +7,9 @@
 *.blend1
 *.blend@
 
+# Copie locale de scene.blend (114 Mo, au-dessus de la limite de 100 Mo de GitHub) : jamais dans le dépôt
+project/public/3d_assets/scene1.blend
+
 # Modèles téléchargés (sources externes, lourdes) : pas dans le dépôt
 project/public/3d_assets/assets/models/
 
