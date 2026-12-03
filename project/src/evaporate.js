@@ -16,7 +16,7 @@ import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 //   maillage : supprimé là où e > threshold
 //   particules (points répartis sur la surface, densité « density ») : sphères de taille
 //     clamp(e * sizeGrow) * size * (1 + e * sizeBoost), montées de e * rise, dérivées par
-//     (bruit(P + (0, 0, Z * timeScale)) - 0.5) * e * drift
+//     (bruit(P + (0, 0, Z * timeScale)) - 0.5) * e * drift ; quelques bulles flottent aussi en idle
 //
 // Les réglages sont lus dans la propriété « evaporate » de chaque plante (écrite depuis les
 // Geometry Nodes, voir PIPELINE.md). Le contrôleur est animé par les états de la plante (clips) :
@@ -24,6 +24,37 @@ import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 export const EVAPORATE_PROP = "evaporate";
 const FPS = 24; // Z du contrôleur = numéro d'image dans Blender
+const IDLE_BUBBLES_PER_MESH = 24;
+const QUESTION_CURVES = [
+  [[-0.9, 4.0], [-1.0, 5.1], [0.3, 5.7], [0.9, 5.2]],
+  [[0.9, 5.2], [1.7, 4.5], [1.5, 3.4], [0.65, 2.9]],
+  [[0.65, 2.9], [0.05, 2.6], [0, 2.3], [0.05, 1.75]],
+];
+
+function randomQuestionPoint() {
+  if (Math.random() < 0.12) {
+    const theta = Math.random() * Math.PI * 2;
+    const radius = Math.random() * 0.28;
+    return new THREE.Vector3(Math.cos(theta) * radius, 0.55 + Math.sin(theta) * radius, (Math.random() - 0.5) * 0.5);
+  }
+  const curveRoll = Math.random();
+  const curve = QUESTION_CURVES[curveRoll < 0.42 ? 0 : curveRoll < 0.84 ? 1 : 2];
+  const t = Math.random();
+  const inverse = 1 - t;
+  const x = inverse ** 3 * curve[0][0]
+    + 3 * inverse ** 2 * t * curve[1][0]
+    + 3 * inverse * t ** 2 * curve[2][0]
+    + t ** 3 * curve[3][0];
+  const y = inverse ** 3 * curve[0][1]
+    + 3 * inverse ** 2 * t * curve[1][1]
+    + 3 * inverse * t ** 2 * curve[2][1]
+    + t ** 3 * curve[3][1];
+  return new THREE.Vector3(
+    -x * 1.2 + (Math.random() - 0.5) * 0.43,
+    y * 1.2 + (Math.random() - 0.5) * 0.43,
+    (Math.random() - 0.5) * 0.72,
+  );
+}
 
 // --- GLSL commun : r, a, b, e et bruit FBM (équivalent du Noise Texture de Blender, normalisé) ---
 const COMMON = /* glsl */ `
@@ -109,7 +140,7 @@ function hideEvaporated(material, uniforms) {
   material.needsUpdate = true;
 }
 
-// --- Particules : sphères posées sur la surface, qui montent et dérivent ------------------------
+// --- Particules : bulles d'évaporation et quelques bulles flottantes en idle --------------------
 function particleMaterial(source, uniforms) {
   const material = source.clone();
   material.onBeforeCompile = (shader) => {
@@ -118,14 +149,33 @@ function particleMaterial(source, uniforms) {
       .replace("#include <common>", `#include <common>\n${COMMON}\n${NOISE}
 uniform float uRise; uniform float uDrift; uniform float uNoiseScale; uniform float uTimeScale;
 uniform float uSizeGrow; uniform float uSize; uniform float uSizeBoost;
-attribute vec3 aBase;`)
+uniform float uIdleAmount;
+attribute vec3 aBase; attribute vec3 aCloud; attribute float aSeed; attribute float aIdleBubble;`)
       .replace("#include <begin_vertex>", `
   vec3 base = toBlender(aBase);
   float e = evaporation(base);
-  float s = clamp(e * uSizeGrow, 0.0, 1.0) * uSize * (1.0 + e * uSizeBoost);
+  float evapSize = clamp(e * uSizeGrow, 0.0, 1.0) * uSize * (1.0 + e * uSizeBoost);
+  float cloudPhase = uCtrl.z * uTimeScale * 2.0 + aSeed * 6.28318;
+  float cloudPulse = 1.0 + 0.18 * sin(cloudPhase);
+  float idleBubble = aIdleBubble * uIdleAmount;
+  float idleSize = mix(0.9, 1.15, aSeed);
+  float s = max(evapSize * cloudPulse, idleBubble * uSize * 2.2 * idleSize);
   vec3 noise = evapNoiseColor((base + vec3(0.0, 0.0, uCtrl.z * uTimeScale)) * uNoiseScale);
   vec3 offset = vec3(0.0, 0.0, e * uRise) + (noise - 0.5) * (e * uDrift);
-  vec3 transformed = aBase + fromBlender(offset) + position * s;`);
+  float idlePhase = uCtrl.z * uTimeScale * 1.5 + aSeed * 6.28318;
+  vec3 idleOffset = vec3(
+    sin(idlePhase) * 0.8,
+    cos(idlePhase * 0.7) * 0.6,
+    1.2 + aSeed * 3.4 + sin(idlePhase * 0.5) * 0.7
+  );
+  offset += idleOffset * idleBubble;
+  vec3 evaporatedPosition = aBase + fromBlender(offset);
+  vec3 cloudMotion = vec3(
+    sin(cloudPhase) * 0.32,
+    cos(cloudPhase * 0.8) * 0.24,
+    sin(cloudPhase * 0.65) * 0.28
+  );
+  vec3 transformed = mix(evaporatedPosition, aCloud + cloudMotion, e) + position * s;`);
   };
   material.customProgramCacheKey = () => "evaporate-particles";
   return material;
@@ -147,17 +197,21 @@ function surfaceArea(geometry) {
 }
 
 // Le contrôleur : enfant de la plante racine (Plant_<couleur>), nommé Plant_<couleur>_ctrl.
-function findController(mesh) {
+function findPlantRoot(mesh) {
   let root = mesh;
   while (root.parent && !/^Plant_[a-z]+$/.test(root.name)) root = root.parent;
-  return root.getObjectByName(`${root.name}_ctrl`) ?? null;
+  return root;
 }
 
 class Evaporate {
-  constructor(mesh, params, controller) {
+  constructor(mesh, params, controller, plant, root, cloudCenter) {
     this.mesh = mesh;
     this.controller = controller;
+    this.plant = plant;
+    this.root = root;
     this.clock = new THREE.Clock();
+    this.previousElapsed = 0;
+    this.idleAmount = 0;
 
     // Uniforms partagés par le maillage et les particules (mêmes objets : une mise à jour suffit).
     this.uniforms = {
@@ -174,6 +228,7 @@ class Evaporate {
       uSizeGrow: { value: params.sizeGrow },
       uSize: { value: params.size },
       uSizeBoost: { value: params.sizeBoost },
+      uIdleAmount: { value: 0 },
     };
 
     // Maillage : matériau propre à cette plante, puis on masque les parties évaporées
@@ -190,15 +245,27 @@ class Evaporate {
     const count = Math.max(1, Math.round(params.density * surfaceArea(mesh.geometry)));
     const sampler = new MeshSurfaceSampler(mesh).build();
     const bases = new Float32Array(count * 3);
+    const cloud = new Float32Array(count * 3);
+    const seeds = new Float32Array(count);
+    const idleBubbles = new Float32Array(count);
     const p = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
       sampler.sample(p);
       p.toArray(bases, i * 3);
+      const cloudOffset = randomQuestionPoint();
+      const cloudRoot = cloudCenter.clone().add(cloudOffset);
+      const cloudWorld = root.localToWorld(cloudRoot);
+      mesh.worldToLocal(cloudWorld).toArray(cloud, i * 3);
+      seeds[i] = Math.random();
+      idleBubbles[i] = i < IDLE_BUBBLES_PER_MESH ? 1 : 0;
     }
     const sphere = new THREE.IcosahedronGeometry(1, 1); // = Ico Sphere de Blender, subdivisions 2
     const geometry = new THREE.InstancedBufferGeometry().copy(sphere);
     geometry.instanceCount = count;
     geometry.setAttribute("aBase", new THREE.InstancedBufferAttribute(bases, 3));
+    geometry.setAttribute("aCloud", new THREE.InstancedBufferAttribute(cloud, 3));
+    geometry.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seeds, 1));
+    geometry.setAttribute("aIdleBubble", new THREE.InstancedBufferAttribute(idleBubbles, 1));
     sphere.dispose();
     this.particles = new THREE.Mesh(geometry, particleMaterial(original, this.uniforms));
     this.particles.name = `${mesh.name}_particules`;
@@ -209,8 +276,14 @@ class Evaporate {
 
     // À chaque image : position du contrôleur (animée par les états de la plante) et temps.
     const update = () => {
+      const elapsed = this.clock.getElapsedTime();
+      const delta = elapsed - this.previousElapsed;
+      this.previousElapsed = elapsed;
+      const isIdle = this.plant.current === this.plant.actions.idle;
+      this.idleAmount = THREE.MathUtils.damp(this.idleAmount, isIdle ? 1 : 0, 6, delta);
+      this.uniforms.uIdleAmount.value = this.idleAmount;
       const c = this.controller.position; // relative à Plant_<couleur>, comme dans plant_green.blend
-      this.uniforms.uCtrl.value.set(c.x, -c.z, this.clock.getElapsedTime() * FPS);
+      this.uniforms.uCtrl.value.set(c.x, -c.z, elapsed * FPS);
     };
     mesh.onBeforeRender = update;
     this.particles.onBeforeRender = update;
@@ -222,19 +295,40 @@ class Evaporate {
  * Prépare l'effet sur toutes les plantes qui ont la propriété « evaporate ».
  * @returns {Evaporate[]}
  */
-export function setupEvaporate(model) {
+export function setupEvaporate(model, plants) {
+  model.updateMatrixWorld(true);
+  const plantsByRoot = new Map(plants.map((plant) => [plant.root, plant]));
   const meshes = [];
   model.traverse((object) => {
     if (object.isMesh && object.userData[EVAPORATE_PROP]) meshes.push(object);
   });
+  const roots = new Map();
+  for (const mesh of meshes) {
+    const root = findPlantRoot(mesh);
+    if (!roots.has(root)) {
+      const bounds = new THREE.Box3().setFromObject(root);
+      const cloudCenter = root.worldToLocal(bounds.getCenter(new THREE.Vector3()));
+      const worldHeight = bounds.getSize(new THREE.Vector3()).y;
+      const rootScale = root.getWorldScale(new THREE.Vector3());
+      cloudCenter.y += (worldHeight / rootScale.y) * 0.3;
+      roots.set(root, { cloudCenter });
+    }
+  }
   const effects = [];
   for (const mesh of meshes) {
-    const controller = findController(mesh);
+    const root = findPlantRoot(mesh);
+    const controller = root.getObjectByName(`${root.name}_ctrl`) ?? null;
     if (!controller) {
       console.warn(`Évaporation : pas de contrôleur Plant_<couleur>_ctrl pour « ${mesh.name} ».`);
       continue;
     }
-    effects.push(new Evaporate(mesh, mesh.userData[EVAPORATE_PROP], controller));
+    const plant = plantsByRoot.get(root);
+    if (!plant) {
+      console.warn(`Évaporation : aucune animation de plante associée à « ${root.name} ».`);
+      continue;
+    }
+    const { cloudCenter } = roots.get(root);
+    effects.push(new Evaporate(mesh, mesh.userData[EVAPORATE_PROP], controller, plant, root, cloudCenter));
   }
   if (effects.length) console.info(`Évaporation : ${effects.map((e) => `${e.mesh.name} (${e.count} particules)`).join(", ")}.`);
   return effects;

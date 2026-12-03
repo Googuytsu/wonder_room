@@ -23,7 +23,10 @@ app.init().then(() => {
   if (!app.model) return;
   const moss = growMoss(app.model);
   if (moss) mossPanel = createMossPanel(moss);
-  setupEvaporate(app.model);
+  setupEvaporate(
+    app.model,
+    app.stations.map((station) => station.animation).filter(Boolean),
+  );
 });
 
 if (import.meta.hot) {
