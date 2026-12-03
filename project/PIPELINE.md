@@ -40,6 +40,9 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 | `src/sceneContract.js` | le contrat de noms ci-dessous | rarement |
 | `src/lights.js` | lumières : Area, ombres, puissance et couleur animées | rarement |
 | `src/evaporate.js` | évaporation de la plante verte (Geometry Nodes « Evaporate » refaits dans la page) | si l'effet change dans Blender |
+| `src/grab.js` | la plante noire attrape des cailloux flottants (os de la plante + `Caillou_###`) | pour changer le geste |
+| `src/squeeze.js` | la plante noire serre l'île (longs tentacules, creux dans la roche et la mousse) | pour changer l'étreinte |
+| `src/blackSkin.js` | aspect de la plante noire : tubes à taches lumineuses, comme les tentacules qui serrent l'île | pour changer son aspect |
 | `src/moss.js` | mousse en brins sur l'objet « Mousse » (d'après iMoss, CC BY-NC) ; valeurs par défaut `MOSS_DEFAULTS` | pour changer l'aspect par défaut |
 | `src/mossPanel.js` | panneau de réglage de la mousse (touche H, lil-gui) | rarement |
 | `src/environment.js` | fond et éclairage d'ambiance (HDRI, couleur, image) réglés dans Blender | rarement |
@@ -267,6 +270,34 @@ Dans `plant_green.blend`, la plante s'évapore en bulles puis se reforme grâce 
 - **Si tu changes une valeur dans les Geometry Nodes**, recopie-la dans la propriété `evaporate` de la plante (*Object Properties → Custom Properties*), sinon la page garde l'ancienne. Si tu changes leur logique (nouveaux nodes), il faut adapter `src/evaporate.js`.
 - Dans `scene.blend`, l'aperçu Blender de l'effet peut être décalé : les Geometry Nodes lisent la position du contrôleur dans le monde, qui inclut le placement de la plante. La page, elle, utilise la position relative à `Plant_green` (comme dans `plant_green.blend`).
 - Le temps (Z) vient de l'horloge de la page : le driver « image » de Blender n'est pas exporté.
+
+## Plante noire : attraper les cailloux
+
+**Un appui sur deux** (l'autre fois, elle serre l'île, voir plus bas), 2 à 4 tentacules de la plante noire vont chercher des cailloux flottants, s'enroulent autour et les balancent ; au relâchement, ils les lancent, et chaque caillou revient flotter à sa place. Tentacules et cailloux sont **tirés au sort à chaque fois** (`src/grab.js`, branché dans `src/main.js` ; `App.js` et `Plant.js` ne sont pas modifiés).
+
+- **Pourquoi en code** : les tentacules sont dans `plant_black.blend`, les cailloux dans `scene.blend`. Un clip de plante ne peut pas animer un objet d'un autre fichier (le push est refusé).
+- **Dans Blender** : les clips de la plante jouent normalement, le code déforme quelques tentacules par-dessus. Tu peux changer l'animation, **sauf les noms** : os `leafKK_II` (40 par tentacule) et cailloux `Caillou_###`. Rien de tout cela ne se voit dans Blender.
+- **Réglages sans code** : propriétés personnalisées (nombres) sur l'Empty `Plant_black`, dans `plant_black.blend` : `grab_min`, `grab_max` (nombre de cailloux), `grab_delay` (attente après l'appui), `grab_stagger` (décalage entre tentacules), `grab_reach` (durée du geste), `grab_stretch` (allongement maximal), `grab_scale` (grossissement du caillou), `grab_sway` (balancement), `grab_throw` (force du lancer). Absentes : `GRAB_DEFAULTS` en haut de `src/grab.js`.
+- Si tu changes la durée d'`enter`, adapte `grab_delay` : les tentacules doivent être presque déployés quand ils choisissent leur caillou.
+
+## Plante noire : aspect des tentacules
+
+Dans la page, les tentacules de la plante noire ont **le même dessin que ceux qui serrent l'île** : tubes ronds et lisses, taches ovales (`src/blackSkin.js`). Les rubans `Plant_black_leaves` et les pastilles `Plant_black_glow` de Blender sont cachés dans la page, mais toujours utilisés :
+
+- **l'animation** vient des os `leafKK_II` : le tube passe par eux à chaque image ;
+- **les couleurs** viennent des matériaux `Plant_black` (peau) et `Plant_black_glow` (taches), pour la plante **et** pour les gros tentacules ;
+- **l'allumage** de chaque tentacule suit sa shape key `glow_KK`.
+
+Modifier la forme des rubans dans Blender ne change donc plus la page. Épaisseur : propriétés `skin_thickness` et `skin_folded` (replié) sur `Plant_black`. Dessin des taches, commun aux deux : `SPOTS_GLSL` dans `src/squeeze.js`. Pour revenir aux rubans de Blender : retirer la ligne `setupBlackSkin` de `src/main.js`.
+
+## Plante noire : serrer l'île
+
+**Un appui sur deux, en commençant par le premier**, la plante noire reste repliée et enroule **3 longs tentacules** autour de l'île, environ 3 tours chacun, puis serre par à-coups : la roche et la mousse se creusent et s'assombrissent sous eux. Au relâchement, tout se retire. Le trajet change à chaque appui et évite autant que possible les autres plantes (`src/squeeze.js`).
+
+- **Ces tentacules sont créés en code**, avec les couleurs des matériaux `Plant_black` et `Plant_black_glow` : ceux de Blender (40 os) sont trop courts pour plusieurs tours. On ne les voit donc pas dans Blender.
+- **L'île peut changer de forme** dans Blender : le trajet se calcule sur les objets `Rocher` et `Mousse` au chargement. Garde ces noms.
+- **Réglages sans code** : propriétés personnalisées (nombres) sur l'Empty `Plant_black`, dans `plant_black.blend` : `squeeze_count` (nombre de tentacules, 0 = aucun), `squeeze_turns` (tours), `squeeze_left` (limite à gauche : 0 = bout gauche de l'île, 1 = bout droit ; 0,55 = moitié droite seulement), `squeeze_thickness` (épaisseur), `squeeze_dent` (profondeur du creux), `squeeze_period` (secondes entre deux contractions), `squeeze_delay`, `squeeze_grow`, `squeeze_retreat` (attente, pousse, retrait). Absentes : `SQUEEZE_DEFAULTS` en haut de `src/squeeze.js`.
+- Le creux est ajouté aux shaders de `moss.js` et du rocher. Si la console affiche « introuvable dans un shader », c'est que l'un d'eux a changé : adapter `dentMoss` ou `dentRock`.
 
 ## Rendu : ce que le glTF ne transporte pas
 

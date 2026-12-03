@@ -17,11 +17,14 @@ Les animations doivent **interagir avec les autres éléments**, sembler **moins
 | Plante rouge (dandelions) | `plant_red.blend` | Decimate appliqué en gardant les 10 shape keys (Sway, Fly0-3, Gone0-3). États : idle 1–91, enter 92–175, active 175–198, exit 199–241 (graines invisibles jusqu'à 207, repousse 207–241). |
 | Plante bleue (ballons) | `plant_blue.blend` | États : idle 0–60, enter 60–100, active 100–200, exit 240–360. Les cires ont une « Sortie web ». |
 | Cailloux flottants | `scene.blend` | 220 objets `Caillou_###`, enfants de l'Empty `Debris_float`, flottement en boucle de 4 s. Original dans la collection « Debris (origine) » (exclue de l'export). |
+| Plante noire : attrape les cailloux | `src/grab.js` | 2 à 4 cailloux tirés au sort, balancés puis lancés. Réglages : propriétés `grab_*` sur `Plant_black` (voir PIPELINE.md). |
+| Plante noire : serre l'île | `src/squeeze.js` | 3 longs tentacules font ~3 tours de l'île et la compriment. Un appui sur deux, en alternance avec les cailloux. Réglages : propriétés `squeeze_*` sur `Plant_black` (voir PIPELINE.md). |
+| Plante noire : même aspect partout | `src/blackSkin.js` | La plante reprend le dessin des tentacules qui serrent l'île. Les rubans de Blender sont cachés dans la page, leurs os et couleurs restent utilisés. |
 | Boutons vivants | `src/Button3D.js` | Flottement, recul élastique dans l'axe de la caméra, rotation en boucle quand actif (un axe par bouton). Réglages : `BUTTON_MOTION`. |
 
 ## Les idées de l'équipe (à faire)
 
-1. **Plante noire** : une de ses tiges **attrape quelques cailloux flottants** (`enter`) et les **relâche** (`exit`). Variante plus forte : une tige devient **assez grande pour entourer l'île**.
+1. **Plante noire** : ~~une de ses tiges attrape quelques cailloux flottants (`enter`) et les relâche (`exit`)~~ (fait, `src/grab.js`). ~~Variante plus forte : une tige devient assez grande pour entourer l'île~~ (fait, `src/squeeze.js`).
 2. **Plante verte** : ses particules (évaporation, `src/evaporate.js`) se déplacent **comme un nuage de points vers d'autres éléments**, et pas toujours de la même façon.
 3. **Plante rouge** : les graines s'envolent **en groupe**, dans une **direction un peu aléatoire** à chaque fois (aujourd'hui, directions fixes dans les shape keys Fly0-3).
 4. **Harmonie** entre les plantes : elles réagissent les unes aux autres.

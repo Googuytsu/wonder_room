@@ -2,6 +2,9 @@ import App from "./App.js";
 import { growMoss } from "./moss.js";
 import { createMossPanel } from "./mossPanel.js";
 import { setupEvaporate } from "./evaporate.js";
+import { setupGrab } from "./grab.js";
+import { setupSqueeze } from "./squeeze.js";
+import { setupBlackSkin } from "./blackSkin.js";
 import { Compositor } from "./compositor.js";
 import { createCompositorPanel } from "./compositorPanel.js";
 import "./style.css";
@@ -27,6 +30,9 @@ app.init().then(() => {
     app.model,
     app.stations.map((station) => station.animation).filter(Boolean),
   );
+  setupGrab(app); // la plante noire attrape des cailloux flottants (voir grab.js)
+  const squeeze = setupSqueeze(app); // … et serre l'île (après la mousse, qui se creuse sous les tentacules ; voir squeeze.js)
+  setupBlackSkin(app, squeeze); // ses tentacules ont le même aspect que ceux qui serrent l'île (voir blackSkin.js)
 });
 
 if (import.meta.hot) {
