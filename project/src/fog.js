@@ -28,7 +28,7 @@ const vertexShader = /* glsl */ `
 
 const fogShader = /* glsl */ `
   precision highp sampler3D;
-  uniform sampler2D tDepth;
+  uniform sampler2D tDepth, tScene;
   uniform sampler3D tNoise;
   uniform mat4 toWorld; // de l'écran au monde
   uniform vec3 color, colorTop, drift;
@@ -73,7 +73,10 @@ const fogShader = /* glsl */ `
       light *= 1.0 - absorbed;
     }
     // couleur déjà multipliée par l'opacité
-    gl_FragColor = vec4(sum, 1.0 - light) * opacity * (empty ? background : 1.0);
+    // Bord anticrénelé : seule la part couverte par l'objet prend tout le brouillard, le reste est
+    // du fond (sinon, contour clair autour des objets quand « Sur le fond » est bas).
+    float covered = empty ? 0.0 : clamp(texture2D(tScene, vUv).a, 0.0, 1.0);
+    gl_FragColor = vec4(sum, 1.0 - light) * opacity * mix(background, 1.0, covered);
   }
 `;
 
@@ -107,6 +110,7 @@ class FogPass extends Pass {
       depthWrite: false,
       uniforms: {
         tDepth: { value: null },
+        tScene: { value: null },
         tNoise: { value: this.noise },
         toWorld: { value: new THREE.Matrix4() },
         color: { value: new THREE.Vector3() },
@@ -127,6 +131,7 @@ class FogPass extends Pass {
   render(renderer, writeBuffer, readBuffer) {
     const { uniforms } = this.material;
     uniforms.tDepth.value = readBuffer.depthTexture;
+    uniforms.tScene.value = readBuffer.texture;
     uniforms.toWorld.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
     renderer.setRenderTarget(this.target);
     this.quad.render(renderer);

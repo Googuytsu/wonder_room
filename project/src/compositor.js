@@ -11,7 +11,7 @@ import SAVED from "./compositor.json";
 // des lumières, gamma, vignette, grain). Réglages dans src/compositor.json, modifiables en direct
 // dans le panneau (touche C, voir compositorPanel.js).
 //
-// Chaîne : scène (+ fond HDRI) → flou de profondeur → bloom → OutputPass (tone mapping AgX et
+// Chaîne : scène (+ fond HDRI) → flou de profondeur → bloom → couleur pleine sur les bords → OutputPass (tone mapping AgX et
 // sRGB, comme sans compositing) → colorimétrie (sur l'image finale, comme dans un logiciel photo).
 //
 // App.js n'est pas modifié : le compositor reprend la boucle d'affichage. App met toujours à jour
@@ -80,6 +80,25 @@ const FocusShader = {
   `,
 };
 
+// --- Couleur pleine sur les bords
+// Le canvas peut être transparent (image de fond HTML). Sur un bord anticrénelé, la couleur est alors
+// déjà multipliée par l'opacité du pixel ; le tone mapping et le contraste la prendraient pour une
+// couleur sombre et l'éclairciraient trop : contour blanc autour de tout. On retrouve donc la couleur
+// pleine avant eux, et la colorimétrie remultiplie à la fin.
+const SolidShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: FocusShader.vertexShader,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      float alpha = clamp(tex.a, 0.0, 1.0);
+      gl_FragColor = alpha > 0.001 ? vec4(tex.rgb / alpha, alpha) : vec4(0.0);
+    }
+  `,
+};
+
 // --- Colorimétrie, sur l'image finale (après tone mapping, en sRGB : réglages « comme en photo »)
 const GradeShader = {
   uniforms: {
@@ -130,7 +149,8 @@ const GradeShader = {
       c *= 1.0 - vignette * edge;
       // grain
       c += (hash(vUv * 1024.0 + time) - 0.5) * grain * 0.15;
-      gl_FragColor = vec4(c, tex.a);
+      // de nouveau multipliée par l'opacité, comme l'attend le canvas (voir SolidShader)
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0) * tex.a, tex.a);
     }
   `,
 };
@@ -173,9 +193,10 @@ export class Compositor {
     this.scenePass = new ScenePass(app);
     this.focusPass = new ShaderPass(FocusShader);
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0, 0.4, 0.9);
+    this.solidPass = new ShaderPass(SolidShader);
     this.outputPass = new OutputPass();
     this.gradePass = new ShaderPass(GradeShader);
-    for (const pass of [this.scenePass, this.focusPass, this.bloomPass, this.outputPass, this.gradePass]) {
+    for (const pass of [this.scenePass, this.focusPass, this.bloomPass, this.solidPass, this.outputPass, this.gradePass]) {
       this.composer.addPass(pass);
     }
 
