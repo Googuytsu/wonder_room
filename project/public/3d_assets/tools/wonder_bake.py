@@ -245,13 +245,15 @@ def tree_signature(tree, parts, seen):
                          f"{link.to_node.name}.{link.to_socket.identifier}")
 
 
-def bake_signature(context, mat, obj, size):
-    """Empreinte de ce que la cuisson de `mat` sur `obj` donnerait. Même valeur avant cuisson
-    (procédural branché) et après (images branchées, procédural noté dans mat[PROP])."""
+def bake_signature(context, mat, objs, size):
+    """Empreinte de ce que la cuisson de `mat` sur `objs` (un objet ou une liste) donnerait. Même
+    valeur avant cuisson (procédural branché) et après (images branchées, procédural noté dans
+    mat[PROP])."""
     import hashlib
     import numpy as np
 
-    parts = [f"size {size}", f"object {obj.name_full}",
+    objs = objs if isinstance(objs, (list, tuple)) else [objs]
+    parts = [f"size {size}", "objects " + ",".join(sorted(o.name_full for o in objs)),
              f"displacement {bake_displacement_enabled()} {mat.displacement_method}"]
     tree_signature(mat.node_tree, parts, set())
     if PROP in mat:  # cuit : les branchements procéduraux sont notés, pas dans l'arbre
@@ -264,17 +266,19 @@ def bake_signature(context, mat, obj, size):
             target = bsdf.inputs[input_name].identifier if bsdf else input_name
             parts.append(f"link {node_name}.{socket_id} > {data['bsdf']}.{target}")
     digest = hashlib.sha1("\n".join(sorted(parts)).encode("utf-8"))
-    # Géométrie et UV telles que cuites (modifiers compris).
-    mesh = obj.evaluated_get(context.evaluated_depsgraph_get()).data
-    co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
-    mesh.vertices.foreach_get("co", co)
-    digest.update(co.round(5).tobytes())
-    uv_layer = mesh.uv_layers.active
-    if uv_layer:
-        uv = np.empty(len(uv_layer.data) * 2, dtype=np.float32)
-        uv_layer.data.foreach_get("uv", uv)
-        digest.update(uv.round(5).tobytes())
-    digest.update(f"{len(mesh.polygons)} {len(mesh.loops)}".encode())
+    # Géométrie et UV telles que cuites (modifiers compris), pour chaque objet.
+    depsgraph = context.evaluated_depsgraph_get()
+    for obj in sorted(objs, key=lambda o: o.name_full):
+        mesh = obj.evaluated_get(depsgraph).data
+        co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+        mesh.vertices.foreach_get("co", co)
+        digest.update(co.round(5).tobytes())
+        uv_layer = mesh.uv_layers.active
+        if uv_layer:
+            uv = np.empty(len(uv_layer.data) * 2, dtype=np.float32)
+            uv_layer.data.foreach_get("uv", uv)
+            digest.update(uv.round(5).tobytes())
+        digest.update(f"{len(mesh.polygons)} {len(mesh.loops)}".encode())
     return digest.hexdigest()
 
 
@@ -284,34 +288,189 @@ def baked_files_exist(mat):
     return bool(nodes) and all(n.image and os.path.isfile(bpy.path.abspath(n.image.filepath)) for n in nodes)
 
 
-def is_up_to_date(context, mat, obj, size):
+def is_up_to_date(context, mat, objs, size):
     """Déjà cuit, rien n'a changé depuis, et les PNG sont là : inutile de recuire."""
     if PROP not in mat:
         return False
     saved = json.loads(mat[PROP]).get("signature")
-    return saved is not None and baked_files_exist(mat) and saved == bake_signature(context, mat, obj, size)
+    return saved is not None and baked_files_exist(mat) and saved == bake_signature(context, mat, objs, size)
+
+
+# --- Préparation pour le glTF : sortie web des shaders maison, matériaux partagés ----------------
+
+WEB_OUTPUT = "Sortie web"       # sortie Material Output (cible All) lue par le glTF et la cuisson
+WEB_BSDF = "Principled (web)"   # son Principled BSDF
+# Entrées couleur d'un shader maison qui donnent sa teinte visible (dans cet ordre de préférence).
+COLOR_HINTS = ("sss", "subsurface", "translucent", "base", "albedo", "emission", "color")
+COLOR_IGNORED = ("specular", "sheen", "coat", "attenuation", "atenuation", "absorption", "absortion")
+
+
+def active_output(mat):
+    return next((n for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+
+
+def surface_nodes(mat):
+    """Les nodes qui mènent à la surface de la sortie active (groupes compris)."""
+    out = active_output(mat)
+    found, stack = [], [out.inputs["Surface"]] if out else []
+    seen = set()
+    while stack:
+        socket = stack.pop()
+        for link in socket.links:
+            node = link.from_node
+            if node in seen:
+                continue
+            seen.add(node)
+            found.append(node)
+            stack.extend(node.inputs)
+            if node.type == "GROUP" and node.node_tree:
+                for inner in node.node_tree.nodes:
+                    if inner not in seen:
+                        seen.add(inner)
+                        found.append(inner)
+    return found
+
+
+GLASS_TYPES = {"BSDF_GLASS", "BSDF_REFRACTION", "BSDF_TRANSPARENT"}
+
+
+def needs_web_output(mat):
+    """Un shader que le glTF ne sait pas lire : aucun Principled BSDF ne mène à la sortie active
+    (le glTF en trouve un même derrière un Mix Shader : celui-là s'exporte déjà)."""
+    if not mat or not mat.use_nodes:
+        return False
+    out = active_output(mat)
+    if not (out and out.inputs["Surface"].is_linked):
+        return False
+    return not any(n.type == "BSDF_PRINCIPLED" for n in surface_nodes(mat))
+
+
+def shader_color(mat):
+    """Teinte d'un shader maison : moyenne de ses couleurs « visibles » (SSS, translucide, base…)."""
+    found = []
+    for node in mat.node_tree.nodes:
+        for socket in node.inputs:
+            if socket.type != "RGBA" or socket.is_linked:
+                continue
+            name = socket.name.lower()
+            if any(word in name for word in COLOR_IGNORED):
+                continue
+            rank = next((i for i, hint in enumerate(COLOR_HINTS) if hint in name), None)
+            if rank is not None:
+                found.append((rank, tuple(socket.default_value[:3])))
+    if not found:
+        return (0.8, 0.8, 0.8)
+    best = min(rank for rank, _ in found)
+    picked = [c for rank, c in found if rank <= best + 2]  # les teintes principales, pas la diffuse beige
+    return tuple(sum(c[i] for c in picked) / len(picked) for i in range(3))
+
+
+def add_web_output(mat):
+    """Ajoute une sortie « Sortie web » (Principled, cible All, active) à un shader maison. Le
+    shader d'origine reste branché pour EEVEE (sa sortie passe en cible EEVEE, prioritaire)."""
+    tree = mat.node_tree
+    original = active_output(mat)
+    existing = tree.nodes.get(WEB_OUTPUT)
+    if existing and existing != original:  # déjà là mais plus active : on la réactive
+        existing.is_active_output = True
+        return shader_color(mat)
+    color = shader_color(mat)
+    glass = next((n for n in surface_nodes(mat) if n.type in GLASS_TYPES), None)
+    bsdf = tree.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.name = bsdf.label = WEB_BSDF
+    bsdf.location = original.location.x, original.location.y - 420
+    if glass:  # verre : transparent dans la page (transmission glTF), pas une couleur opaque
+        tint = glass.inputs["Color"].default_value[:3] if "Color" in glass.inputs else (1, 1, 1)
+        color = tuple(tint)
+        bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+        bsdf.inputs["Transmission Weight"].default_value = 1.0
+        bsdf.inputs["Roughness"].default_value = glass.inputs["Roughness"].default_value if "Roughness" in glass.inputs else 0.0
+        if "IOR" in glass.inputs:
+            bsdf.inputs["IOR"].default_value = glass.inputs["IOR"].default_value
+    else:
+        bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+        bsdf.inputs["Roughness"].default_value = 0.35
+        bsdf.inputs["Emission Color"].default_value = (*color, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = 0.25  # la lueur d'un shader translucide
+    out = tree.nodes.new("ShaderNodeOutputMaterial")
+    out.name = out.label = WEB_OUTPUT
+    out.target = "ALL"
+    out.location = original.location.x + 280, original.location.y - 420
+    tree.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    if original.target == "ALL":
+        original.target = "EEVEE"
+    out.is_active_output = True  # une seule sortie active : celle que lisent le glTF et la cuisson
+    return color
+
+
+def prepare_materials(context):
+    """Rend les matériaux locaux de la scène exportables (avant la cuisson). Renvoie un rapport."""
+    report = []
+    users = scene_materials(context.scene)
+    for mat in users:
+        if is_local(mat) and needs_web_output(mat):
+            color = add_web_output(mat)
+            report.append(f"{mat.name} : shader maison → « {WEB_OUTPUT} » (Principled, "
+                          f"couleur {', '.join(f'{c:.2f}' for c in color)}) ; EEVEE garde l'original")
+    # Un matériau procédural partagé par plusieurs maillages : une seule texture pour tous.
+    # Sans UV : UV créées ensemble (une seule carte partagée, sans chevauchement). Avec des UV qui
+    # se chevaucheraient d'un objet à l'autre : une copie du matériau par maillage.
+    for mat, objects in scene_materials(context.scene).items():
+        if not is_local(mat) or PROP in mat or not inputs_to_bake(mat):
+            continue
+        visible = [o for o in objects if o.visible_get() and is_local(o.data)]
+        meshes = {o.data for o in visible}
+        if len(meshes) < 2:
+            continue
+        if all(not m.uv_layers for m in meshes):
+            continue  # bake_scene crée des UV communes à tous (ensure_uv_together)
+        first = visible[0].data
+        for obj in visible:
+            if obj.data is first:
+                continue
+            copy = mat.copy()
+            copy.name = f"{mat.name} ({obj.name})"
+            for slot in obj.material_slots:
+                if slot.material == mat:
+                    slot.material = copy
+        report.append(f"{mat.name} : une copie par objet ({len(meshes)} maillages avec leurs propres UV)")
+    return report
 
 
 # --- Cuisson -----------------------------------------------------------------------------
 
 def ensure_uv(context, obj):
     """Ajoute des UV (Smart UV Project) aux objets qui n'en ont pas."""
-    if obj.data.uv_layers:
-        return False
-    # Seul cet objet doit passer en édition : les autres objets sélectionnés y entreraient aussi
+    return ensure_uv_together(context, [obj])
+
+
+def ensure_uv_together(context, objs):
+    """Ajoute des UV aux objets qui n'en ont pas, tous ensemble : leurs îles sont rangées sur une
+    seule carte sans chevauchement (une texture commune pour un matériau partagé)."""
+    todo, seen = [], set()
+    for obj in objs:
+        if not obj.data.uv_layers and obj.data not in seen:
+            todo.append(obj)
+            seen.add(obj.data)
+    if not todo:
+        return []
+    # Seuls ces objets passent en édition : les autres objets sélectionnés y entreraient aussi
     # (édition multi-objets) et Smart UV Project écraserait LEURS UV.
     for o in context.view_layer.objects:
         o.select_set(False)
-    context.view_layer.objects.active = obj
-    obj.select_set(True)
+    for obj in todo:
+        obj.select_set(True)
+    context.view_layer.objects.active = todo[0]
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(island_margin=0.02)
     bpy.ops.object.mode_set(mode="OBJECT")
-    return True
+    return [o.name for o in todo]
 
 
-def bake_material(context, mat, obj, size, report):
+def bake_material(context, mat, objs, size, report):
+    objs = objs if isinstance(objs, (list, tuple)) else [objs]
+    obj = objs[0]
     tree = mat.node_tree
     bsdf = principled(mat)
     restore(mat)  # si déjà cuit : on repart du procédural
@@ -321,22 +480,24 @@ def bake_material(context, mat, obj, size, report):
     folder = bpy.path.abspath(TEXTURE_DIR)
     os.makedirs(folder, exist_ok=True)
 
-    # Cycles cuit dans le node Image Texture « actif » de CHAQUE matériau de l'objet :
-    # les autres matériaux de l'objet reçoivent une petite image temporaire.
+    # Cycles cuit dans le node Image Texture « actif » de CHAQUE matériau des objets :
+    # leurs autres matériaux reçoivent une petite image temporaire.
     dummy = bpy.data.images.new(PREFIX + "temp", 8, 8)
     temp_nodes = []
-    for slot in obj.material_slots:
-        other = slot.material
+    others = {slot.material for o in objs for slot in o.material_slots}
+    for other in others:
         if other and other != mat and other.use_nodes:
             node = other.node_tree.nodes.new("ShaderNodeTexImage")
             node.image = dummy
             other.node_tree.nodes.active = node
             temp_nodes.append((other, node))
 
-    # Seul cet objet est sélectionné et actif pendant la cuisson.
+    # Seuls ces objets sont sélectionnés pendant la cuisson : ils cuisent tous dans la même image
+    # (leurs UV ne se chevauchent pas, voir ensure_uv_together).
     for o in context.view_layer.objects:
         o.select_set(False)
-    obj.select_set(True)
+    for o in objs:
+        o.select_set(True)
     context.view_layer.objects.active = obj
 
     # Le displacement « vrai » (Displacement only / and Bump) déplacerait la géométrie pendant la
@@ -403,9 +564,10 @@ def bake_material(context, mat, obj, size, report):
     mat[PROP] = json.dumps({"bsdf": bsdf.name, "links": links})
     # Empreinte de cette cuisson : la prochaine fois, on ne recuit que si elle a changé.
     data = json.loads(mat[PROP])
-    data["signature"] = bake_signature(context, mat, obj, size)
+    data["signature"] = bake_signature(context, mat, objs, size)
     mat[PROP] = json.dumps(data)
-    report.append(f"{mat.name} : {', '.join(baked)} → textures/{blend}_{mat.name}_*.png")
+    shared = f" ({len(objs)} objets, une texture commune)" if len(objs) > 1 else ""
+    report.append(f"{mat.name} : {', '.join(baked)} → textures/{blend}_{mat.name}_*.png{shared}")
 
 
 def bake_scene(context, size, force=False):
@@ -425,26 +587,34 @@ def bake_scene(context, size, force=False):
 
     done, skipped, unchanged = [], [], []
     try:
+        done.extend(prepare_materials(context))
         for mat, objects in scene_materials(scene).items():
             if not inputs_to_bake(mat):
                 continue
             if not is_local(mat):
+                if PROP in mat:
+                    continue  # déjà cuit dans le fichier de la plante
                 source = mat.library.filepath if mat.library else "un autre fichier"
-                skipped.append(f"{mat.name} : lié depuis {bpy.path.basename(source)}, à cuire dans ce fichier-là")
+                skipped.append(f"{mat.name} : lié depuis {bpy.path.basename(source)} (Cuire + Export All le cuit dans ce fichier)")
                 continue
             visible = [o for o in objects if o.visible_get() and is_local(o.data)]
             if not visible:
                 skipped.append(f"{mat.name} : aucun objet visible et modifiable ne l'utilise")
                 continue
-            if len({o.data for o in objects}) > 1:
-                skipped.append(f"{mat.name} : partagé par plusieurs objets, cuit avec les UV de « {visible[0].name} » seulement")
-            obj = visible[0]
-            if not force and is_up_to_date(context, mat, obj, size):
+            # Un objet par maillage (les instances d'un même maillage partagent ses UV).
+            bakers, seen = [], set()
+            for o in visible:
+                if o.data not in seen:
+                    bakers.append(o)
+                    seen.add(o.data)
+            if not force and is_up_to_date(context, mat, bakers, size):
                 unchanged.append(mat.name)
                 continue
-            if ensure_uv(context, obj):
-                done.append(f"{obj.name} : UV créées automatiquement (Smart UV Project)")
-            bake_material(context, mat, obj, size, done)
+            created = ensure_uv_together(context, bakers)
+            if created:
+                done.append(f"{', '.join(created)} : UV créées automatiquement (Smart UV Project"
+                            + (", une carte commune)" if len(created) > 1 else ")"))
+            bake_material(context, mat, bakers, size, done)
     finally:
         scene.render.engine = saved["engine"]
         scene.cycles.samples = saved["samples"]
@@ -1382,6 +1552,70 @@ class WONDER_OT_fix_export_path(bpy.types.Operator):
         return {"FINISHED"}
 
 
+# --- Plantes liées : préparées et cuites dans leur propre fichier, depuis scene.blend ------------
+# Un matériau lié est en lecture seule dans scene.blend. « Cuire + Export All » ouvre donc en
+# arrière-plan (un second Blender, sans fenêtre) chaque plant_<couleur>.blend dont un matériau
+# n'est pas exportable tel quel, y lance la même préparation et la même cuisson, l'enregistre,
+# puis recharge la plante dans la scène. Le fichier de la plante change : à committer.
+
+LINKED_FLAG = "--wonder-bake-file"
+
+
+def linked_needing_bake(scene):
+    """{bibliothèque: [matériaux]} : matériaux liés, utilisés dans la scène, pas exportables."""
+    todo = {}
+    for mat in scene_materials(scene):
+        if not mat.library:
+            continue
+        if needs_web_output(mat) or (PROP not in mat and inputs_to_bake(mat)):
+            todo.setdefault(mat.library, []).append(mat.name)
+    return todo
+
+
+def bake_linked_plants(context):
+    """Cuit les plantes liées qui en ont besoin. Renvoie (rapport, erreurs)."""
+    import subprocess
+
+    report, errors = [], []
+    # Ce fichier : à côté de scene.blend (chargé depuis un bloc texte, __file__ n'est pas un chemin).
+    tool = bpy.path.abspath("//tools/wonder_bake.py")
+    if not os.path.isfile(tool):
+        tool = os.path.abspath(__file__)
+    for library, names in linked_needing_bake(context.scene).items():
+        path = bpy.path.abspath(library.filepath)
+        label = bpy.path.basename(path)
+        if not os.path.isfile(path):
+            errors.append(f"{label} introuvable : {', '.join(names)} pas exportables")
+            continue
+        command = [bpy.app.binary_path, "-b", "--factory-startup", path, "--python", tool, "--", LINKED_FLAG]
+        try:
+            run = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800)
+        except subprocess.TimeoutExpired:
+            errors.append(f"{label} : cuisson trop longue, abandonnée")
+            continue
+        lines = [l[len("WONDER: "):] for l in run.stdout.splitlines() if l.startswith("WONDER: ")]
+        if run.returncode != 0 or not any(l.startswith("enregistré") or l.startswith("rien") for l in lines):
+            errors.append(f"{label} : échec de la cuisson ({(run.stderr or run.stdout).strip()[-300:]})")
+            continue
+        library.reload()
+        report.append(f"{label} préparé et cuit dans son fichier (à committer) :")
+        report.extend("   " + l for l in lines)
+    return report, errors
+
+
+def bake_this_file():
+    """Lancé en arrière-plan par bake_linked_plants, dans le fichier d'une plante."""
+    context = bpy.context
+    done, skipped, unchanged = bake_scene(context, context.scene.wonder_bake_size)
+    for line in done + skipped:
+        print("WONDER: " + line, flush=True)
+    if done:
+        bpy.ops.wm.save_mainfile()
+        print("WONDER: enregistré", flush=True)
+    else:
+        print("WONDER: rien à faire", flush=True)
+
+
 class WONDER_OT_bake_export(bpy.types.Operator):
     bl_idname = "wonder.bake_and_export"
     bl_label = "Cuire + Export All"
@@ -1394,6 +1628,12 @@ class WONDER_OT_bake_export(bpy.types.Operator):
         return col is not None and len(col.exporters) > 0
 
     def execute(self, context):
+        # D'abord les plantes liées (cuites dans leur fichier), puis les matériaux de la scène.
+        lines, errors = bake_linked_plants(context)
+        for line in lines:
+            self.report({"INFO"}, line)
+        for line in errors:
+            self.report({"WARNING"}, line)
         result = bpy.ops.wonder.bake_textures()
         if "FINISHED" not in result:
             return {"CANCELLED"}
@@ -2289,3 +2529,6 @@ def unregister():
 
 if __name__ == "__main__":
     register()
+    import sys
+    if LINKED_FLAG in sys.argv:  # lancé par « Cuire + Export All » sur le fichier d'une plante
+        bake_this_file()

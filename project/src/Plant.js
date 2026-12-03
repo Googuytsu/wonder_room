@@ -8,6 +8,9 @@ import { PLANT_DEFAULTS, LOOPING_STATES, modeProperty, directionProperty } from 
  *    ▲                                │
  *    └──fin── exit ◀──relâchement─────┘
  *
+ * enter et exit vont toujours jusqu'au bout : relâcher pendant enter (ou appuyer pendant exit)
+ * attend leur fin. Et exit passe à idle sans fondu (il finit sur la pose de début d'idle).
+ *
  * Chaque état est un clip optionnel (Plant_<id>_<état>). Un état sans clip est sauté :
  *   - pas d'enter  → on passe directement à active ;
  *   - pas d'active → la plante reste figée sur la dernière image d'enter ;
@@ -64,14 +67,33 @@ export default class Plant {
   setPlaying(playing) {
     if (playing === this.playing) return; // Firebase renvoie tout l'état, pas seulement les changements
     this.playing = playing;
+    // enter et exit, une fois lancés, vont jusqu'au bout : les couper ferait revenir en arrière ce
+    // qu'ils ont lancé (graines en vol, ballons envolés). handleFinished enchaîne ensuite selon
+    // l'état du bouton à ce moment-là.
+    if (this.isRunning("enter") || this.isRunning("exit")) return;
     if (playing) this.goTo(this.actions.enter ? "enter" : "active");
     else this.goTo(this.actions.exit ? "exit" : "idle");
   }
 
+  isRunning(state) {
+    const action = this.actions[state];
+    return !!action && this.current === action && action.isRunning();
+  }
+
   handleFinished(action) {
-    if (action !== this.current) return; // un clip déjà remplacé (relâché pendant enter, par ex.)
-    if (action === this.actions.enter && this.playing && this.actions.active) this.goTo("active");
-    if (action === this.actions.exit && !this.playing) this.goTo("idle");
+    if (action !== this.current) return;
+    if (action === this.actions.enter) {
+      if (this.playing) {
+        if (this.actions.active) this.goTo("active"); // sinon : figée sur la fin d'enter
+      } else {
+        this.goTo(this.actions.exit ? "exit" : "idle"); // relâché pendant enter
+      }
+    } else if (action === this.actions.exit) {
+      // Sans fondu : exit est conçu pour finir sur la pose de début d'idle (ballons revenus, graines
+      // repoussées…). Un fondu ferait revenir en arrière ce qui a quitté la scène pendant exit.
+      if (this.playing) this.goTo(this.actions.enter ? "enter" : "active", 0); // appuyé pendant exit
+      else this.goTo("idle", 0);
+    }
   }
 
   // Passe en fondu de l'action en cours à celle de `state`. Un état sans clip = pose de repos.
