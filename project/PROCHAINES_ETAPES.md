@@ -20,13 +20,15 @@ Les animations doivent **interagir avec les autres éléments**, sembler **moins
 | Plante noire : attrape les cailloux | `src/grab.js` | 2 à 4 cailloux tirés au sort, balancés puis lancés. Réglages : propriétés `grab_*` sur `Plant_black` (voir PIPELINE.md). |
 | Plante noire : serre l'île | `src/squeeze.js` | 3 longs tentacules font ~3 tours de l'île et la compriment. Un appui sur deux, en alternance avec les cailloux. Réglages : propriétés `squeeze_*` sur `Plant_black` (voir PIPELINE.md). |
 | Plante noire : même aspect partout | `src/blackSkin.js` | La plante reprend le dessin des tentacules qui serrent l'île. Les rubans de Blender sont cachés dans la page, leurs os et couleurs restent utilisés. |
+| Plante orange : pollen et petites fleurs | `src/pollen.js` | Poussière portée par le vent, et graines qui font pousser jusqu'à 140 petites fleurs sur l'île et les cailloux ; elles fanent 5 s après la fin de l'animation. Réglages : propriétés `pollen_*` sur `Plant_orange` (voir PIPELINE.md). |
+| Plante rouge : pétales au vent | `src/petals.js` | Des rafales emportent des groupes de pétales dans une direction tirée au sort, puis ils repoussent ; aucun retour en arrière au relâchement. Réglages : propriétés `petals_*` sur `Plant_red` (voir PIPELINE.md). |
 | Boutons vivants | `src/Button3D.js` | Flottement, recul élastique dans l'axe de la caméra, rotation en boucle quand actif (un axe par bouton). Réglages : `BUTTON_MOTION`. |
 
 ## Les idées de l'équipe (à faire)
 
 1. **Plante noire** : ~~une de ses tiges attrape quelques cailloux flottants (`enter`) et les relâche (`exit`)~~ (fait, `src/grab.js`). ~~Variante plus forte : une tige devient assez grande pour entourer l'île~~ (fait, `src/squeeze.js`).
 2. **Plante verte** : ses particules (évaporation, `src/evaporate.js`) se déplacent **comme un nuage de points vers d'autres éléments**, et pas toujours de la même façon.
-3. **Plante rouge** : les graines s'envolent **en groupe**, dans une **direction un peu aléatoire** à chaque fois (aujourd'hui, directions fixes dans les shape keys Fly0-3).
+3. **Plante rouge** : ~~les graines s'envolent **en groupe**, dans une **direction un peu aléatoire** à chaque fois~~ (fait, `src/petals.js`).
 4. **Harmonie** entre les plantes : elles réagissent les unes aux autres.
 
 Constat de l'équipe : *c'est dommage que les animations soient toujours identiques et prédéfinies.*
@@ -75,7 +77,7 @@ Constat de l'équipe : *c'est dommage que les animations soient toujours identiq
 
 - Données disponibles dans la page : `app.stations[i].animation` (une `Plant`, avec `current`, `actions`, `setPlaying`), `app.model` (le glb), `app.camera` (orthographique), `app.controls`.
 - Les clips de décor (qui n'animent aucune plante) bouclent tout seuls (`ambientMixer`) : les cailloux `Caillou_###` en sont.
-- Les graines rouges sont des **morph targets** (shape keys) sur 3 maillages (`Fleur-1/2/3`) : pour des directions aléatoires, il faudra soit refaire les shape keys dans Blender (plusieurs variantes), soit déplacer les graines dans un shader (groupes Fly0-3 identifiables).
+- Les pétales rouges (28 par fleur, `Fleur-1/2/3`) sont déplacés un par un dans un shader par `src/petals.js` ; chacun a sa position et son état dans `petals.flowers[i].petals`.
 - Le nuage vert est déjà en code (`evaporate.js`) : le contrôleur `Plant_green_ctrl` pilote l'effet ; on peut y ajouter une cible et du bruit.
 - Le compositing (`compositor.js`) peut servir aux événements de scène : nuit, ralenti, flash, flou.
 

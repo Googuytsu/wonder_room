@@ -38,6 +38,10 @@ const SIDES = 10;
 const SURFACE_SIZE = 96; // grille de mesure de l'île
 const MAP_SIZE = 256; // image des creux
 const GROOVE = 0.3; // demi-largeur d'un creux
+const TAPER = 0.4; // épaisseur au bout du tentacule (1 = comme à la base)
+const CONTACT = 1.2; // écart entre deux tentacules qui se touchent : marge pour l'onde de muscle
+const RAMP = 8; // longueur des pentes de part et d'autre d'un croisement, en anneaux
+const SECTORS = 64; // tranches d'angle, pour ne comparer que des points proches
 
 const TAU = Math.PI * 2;
 const clamp01 = (x) => Math.min(Math.max(x, 0), 1);
@@ -281,17 +285,15 @@ class Squeeze {
   // Prépare un nouveau trajet, quand rien n'est visible. Une étape par image (chaque « yield »),
   // pour ne pas faire sauter l'animation.
   *plan() {
-    const paths = [];
-    for (let index = 0; index < this.count; index++) {
-      let best = null;
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const path = this.drawPath(index);
-        path.cost = this.crossings(path) + Math.random() * 2;
-        if (!best || path.cost < best.cost) best = path;
-      }
-      paths.push(best);
+    let best = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const option = this.drawPaths();
+      const cost = option.reduce((sum, path) => sum + this.crossings(path), 0) + Math.random() * 2;
+      if (!best || cost < best.cost) best = { cost, paths: option };
       yield;
     }
+    const { paths } = best;
+    yield* this.stack(paths);
     for (const [index, { mesh, uniforms }] of this.tentacles.entries()) {
       uniforms.uLength.value = fillTube(mesh.geometry, this.shape, paths[index].points);
       yield;
@@ -305,17 +307,39 @@ class Squeeze {
     this.preparing = null;
   }
 
-  // Une hélice autour de l'île, qui part de la plante.
-  drawPath(index) {
-    const { shape, start, settings } = this;
+  // Des hélices autour de l'île, qui partent de la plante. Toutes tournent dans le même sens et ondulent
+  // ensemble, chacune dans son couloir : elles se rangent côte à côte, comme une corde, sans se croiser.
+  drawPaths() {
+    const { shape, start, settings, count } = this;
+    const wave = { size: random(0.06, 0.2), speed: Math.random() < 0.5 ? 1 : 2, phase: random(0, TAU) };
     // Jamais à gauche de la limite, ni sur le bout droit, pointu (ils glisseraient).
-    const low = Math.min(THREE.MathUtils.lerp(shape.min, shape.max, settings.left), start.s);
-    const high = Math.max(THREE.MathUtils.lerp(shape.min, shape.max, 0.82), start.s);
-    const direction = index % 2 === 0 ? 1 : -1; // un sur deux tourne dans l'autre sens : ils se croisent
-    const turns = Math.max(0.5, settings.turns + random(-0.5, 0.4));
-    const far = index % 3 === 2 ? high : low; // un sur trois part vers la droite
-    const end = THREE.MathUtils.lerp(start.s, far, index === 0 ? random(0.9, 1) : random(0.5, 0.95));
-    const wave = { size: random(0.1, 0.35), speed: random(1.3, 2.6), phase: random(0, TAU) };
+    const low = Math.min(THREE.MathUtils.lerp(shape.min, shape.max, settings.left) + wave.size, start.s);
+    const high = Math.max(THREE.MathUtils.lerp(shape.min, shape.max, 0.82) - wave.size, start.s);
+    const direction = Math.random() < 0.5 ? 1 : -1;
+    const indices = Array.from({ length: count }, (_, index) => index);
+    const toRight = indices.filter((index) => index % 3 === 2); // un sur trois part vers la droite
+    const toLeft = indices.filter((index) => index % 3 !== 2);
+    return indices.map((index) => {
+      const group = index % 3 === 2 ? toRight : toLeft;
+      return this.drawPath({
+        wave, direction, high,
+        turns: Math.max(0.5, settings.turns + random(-0.5, 0.2)),
+        last: Math.max(0.5, settings.turns + 0.2) + Math.max(0.5, 1 - 1 / group.length),
+        far: group === toRight ? high : low,
+        lane: (group.indexOf(index) + (group === toRight ? 0.5 : 0)) / group.length,
+      });
+    });
+  }
+
+  drawPath({ wave, direction, high, turns, last, far, lane }) {
+    const { shape, start, settings } = this;
+    // Avancée après x tours : de moins en moins vite, car le tentacule s'amincit. Les tours d'un même
+    // groupe remplissent ensemble l'espace jusqu'à « far ».
+    const taper = (1 - TAPER) / (2 * last);
+    const advance = (x) => x - taper * x * x;
+    // Les deux groupes se séparent un peu à droite de la plante : à gauche, il faut plus de place.
+    const shift = THREE.MathUtils.clamp(0.4, 0, Math.max(0, (high - start.s) / 2));
+    const room = (far - start.s - shift) / advance(last);
 
     const cells = [];
     for (let i = 0; i <= STEPS; i++) {
@@ -323,7 +347,7 @@ class Squeeze {
       const away = smooth(clamp01(t * turns * 4)); // 0 à la plante, 1 après un quart de tour
       const phi = start.phi + direction * t * turns * TAU;
       const wander = Math.sin(phi * wave.speed + wave.phase) * wave.size * away;
-      const s = THREE.MathUtils.clamp(THREE.MathUtils.lerp(start.s, end, t) + wander, low, high);
+      const s = start.s + shift * away + room * advance(t * turns + lane * away) + wander;
       cells.push({ s, phi, r: shape.radius(s, phi), away });
     }
     // Tendu comme une corde : il enjambe les creux au lieu d'y descendre.
@@ -333,11 +357,70 @@ class Squeeze {
         cells[i].r = Math.max(before[i], (before[i - 4] + before[i + 4]) / 2);
       }
     }
+    const radii = envelope(cells.map((cell) => cell.r), 4); // sans angle vif sur les arêtes
+    cells.forEach((cell, i) => (cell.r = radii[i]));
     const points = cells.map((cell) => {
       const r = THREE.MathUtils.lerp(start.r, cell.r + settings.thickness * 0.55, cell.away);
       return { ...cell, r, world: shape.toWorld({ ...cell, r }) };
     });
     return { points };
+  }
+
+  // Empile les tentacules au lieu de les laisser se traverser : à chaque croisement, celui qui arrive
+  // le plus tard passe par-dessus ceux qui sont déjà là (y compris ses propres tours).
+  *stack(paths) {
+    const { shape, settings } = this;
+    const all = [];
+    for (const [index, { points }] of paths.entries()) {
+      let length = 0;
+      points.forEach((point, i) => {
+        if (i > 0) length += point.world.distanceTo(points[i - 1].world);
+        Object.assign(point, { index, i, travelled: length, out: shape.outward(point.phi) });
+        point.sector = Math.floor(modulo(point.phi / TAU, 1) * SECTORS) % SECTORS;
+      });
+      for (const point of points) {
+        const part = point.travelled / length;
+        point.body = settings.thickness * (1 - index * 0.12) * (1 - (1 - TAPER) * part);
+        point.time = index * STAGGER + easeInverse(part) * settings.grow;
+        point.free = smooth((point.travelled - 0.6) / 2.4); // à la base, ils sortent tous de la plante
+        all.push(point);
+      }
+    }
+    all.sort((a, b) => a.time - b.time);
+
+    const gap = new THREE.Vector3();
+    for (let pass = 0; pass < 10; pass++) {
+      const sectors = Array.from({ length: SECTORS }, () => []); // points déjà posés
+      let worst = 0;
+      for (const [order, point] of all.entries()) {
+        point.lift = 0;
+        for (let a = -4; a <= 4; a++) {
+          for (const other of sectors[modulo(point.sector + a, SECTORS)]) {
+            if (other.index === point.index && point.i - other.i < 25) continue; // sa propre suite
+            const reach = (point.body + other.body) * CONTACT * point.free;
+            gap.subVectors(point.world, other.world);
+            const missing = gap.lengthSq() - reach * reach;
+            if (missing >= 0) continue;
+            const along = gap.dot(point.out);
+            point.lift = Math.max(point.lift, Math.sqrt(along * along - missing) - along);
+          }
+        }
+        worst = Math.max(worst, point.lift);
+        sectors[point.sector].push(point);
+        if (order % 160 === 159) yield;
+      }
+      if (worst < 0.01) break;
+      // Monter en pente douce, sans cassure, de part et d'autre du contact.
+      for (const { points } of paths) {
+        const lifts = envelope(points.map((point) => point.lift), RAMP);
+        points.forEach((point, k) => {
+          const lift = lifts[k] * clamp01(point.travelled / 0.6);
+          point.world.addScaledVector(point.out, lift);
+          point.r += lift;
+        });
+      }
+      yield;
+    }
   }
 
   // Combien ce trajet écrase les autres plantes.
@@ -440,6 +523,13 @@ class Squeeze {
   }
 }
 
+// Courbe douce qui passe au-dessus de toutes les valeurs : le plus haut des voisins, puis la moyenne.
+function envelope(values, reach) {
+  const near = (list, i) => list.slice(Math.max(0, i - reach), i + reach + 1);
+  const highest = values.map((_, i) => Math.max(...near(values, i)));
+  return highest.map((_, i) => near(highest, i).reduce((sum, x, _k, list) => sum + x / list.length, 0));
+}
+
 // Tube vide : mêmes anneaux pour tous les trajets, remplis par fillTube().
 function tubeGeometry() {
   const count = (STEPS + 1) * (SIDES + 1);
@@ -521,7 +611,7 @@ function tentacleShader(shader, uniforms, lit) {
   shader.vertexShader = patch(shader.vertexShader, "#include <begin_vertex>", /* glsl */ `
     vAlong = aAlong;
     float behind = uHead * uLength - aAlong.x; // distance à la pointe
-    float body = uThickness * mix(1.0, 0.4, aAlong.x / uLength);
+    float body = uThickness * mix(1.0, ${TAPER.toFixed(2)}, aAlong.x / uLength);
     body *= sqrt(clamp(behind / 3.5, 0.0, 1.0)); // pointe effilée ; rien au-delà
     // une onde de muscle court le long du tentacule, plus forte quand il serre
     body *= 1.0 + (0.06 + 0.12 * uSqAmount) * sin(aAlong.x * 1.6 - uSqTime * 5.0);
@@ -538,8 +628,8 @@ function tentacleShader(shader, uniforms, lit) {
   `);
 }
 
-// Lecture de l'image des creux, partagée par le rocher et la mousse.
-const DENT_GLSL = /* glsl */ `
+// Lecture de l'image des creux, partagée par le rocher, la mousse et les petites fleurs (pollen.js).
+export const DENT_GLSL = /* glsl */ `
   uniform sampler2D uSqMap;
   uniform vec3 uSqCenter, uSqAxis, uSqU, uSqV;
   uniform vec2 uSqRange;
