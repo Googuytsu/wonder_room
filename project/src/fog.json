@@ -1,0 +1,17 @@
+{
+  "enabled": true,
+  "color": "#ffffff",
+  "colorTop": "#000000",
+  "density": 0.115,
+  "opacity": 1,
+  "start": 0,
+  "end": 34.9,
+  "background": 0,
+  "heightAmount": 1,
+  "heightBase": -5.7,
+  "heightSoftness": 5,
+  "noiseAmount": 1,
+  "noiseScale": 7.5,
+  "windSpeed": 1.07,
+  "windAngle": 20
+}

@@ -47,6 +47,7 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 | `src/petals.js` | la plante rouge s'effeuille au vent, par groupes, puis ses pétales repoussent | pour changer l'envol ou la repousse |
 | `src/moss.js` | mousse en brins sur l'objet « Mousse » (d'après iMoss, CC BY-NC) ; valeurs par défaut `MOSS_DEFAULTS` | pour changer l'aspect par défaut |
 | `src/mossPanel.js` | panneau de réglage de la mousse (touche H, lil-gui) | rarement |
+| `src/fog.js`, `src/fogPanel.js` | brouillard de la page et son panneau (touche F) ; valeurs dans `src/fog.json` | rarement : tout se règle dans le panneau |
 | `src/environment.js` | fond et éclairage d'ambiance (HDRI, couleur, image) réglés dans Blender | rarement |
 | `src/clips.js` | range les clips : états des plantes (par nom ou par images), décor en boucle | rarement |
 
@@ -319,6 +320,14 @@ Tant que la plante rouge est active, des **rafales** emportent des groupes de p�
 - **Blender garde** la forme, la couleur et le balancement (`SwayX`, `SwayZ`). Les shape keys `Fly0-3` et `Gone0-3` **ne se jouent plus dans la page**, mais garde-les : `Gone` sert à reconnaître les pétales (tous les sommets resserrés sur le même point forment un pétale).
 - **États** dans `plant_red.blend` : idle 1–91, enter 92–175, active 175–198 (aller-retour), exit 199–241. Ne mets pas tout dans `active` : sans `exit`, la plante passe d'un coup à `idle` au relâchement.
 - **Réglages sans code** : propriétés personnalisées (nombres) sur l'Empty `Plant_red`, dans `plant_red.blend` : `petals_group` (pétales par rafale), `petals_gust` (secondes entre deux rafales), `petals_speed` (vitesse du vent), `petals_life` (durée du vol), `petals_regrow` (secondes avant la repousse), `petals_delay` (attente après l'appui). Absentes : `PETALS_DEFAULTS` en haut de `src/petals.js`.
+
+## Brouillard
+
+Un brouillard en nappes dérive autour de l'île. Il est calculé pour chaque pixel à partir de la profondeur de l'image (`src/fog.js`), donc il prend tout : île, mousse, plantes, boutons, cailloux. Rien à régler dans Blender.
+
+- **Touche F** : affiche ou cache le panneau. Tout change en direct : couleurs, densité, profondeur (distance à la caméra, le centre de l'île est à ~22), hauteur, nappes et vent.
+- **Enregistrer + appliquer** écrit `src/fog.json` (seulement avec `npm run dev`) : **à committer** pour que tout le monde l'ait. **Revenir aux réglages enregistrés** annule les essais.
+- Couleurs affichées telles que choisies : le brouillard est mélangé à la toute fin, après le compositing (touche C). Si le compositing est désactivé, le brouillard l'est aussi.
 
 ## Rendu : ce que le glTF ne transporte pas
 

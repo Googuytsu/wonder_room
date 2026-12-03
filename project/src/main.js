@@ -9,15 +9,20 @@ import { setupPollen } from "./pollen.js";
 import { setupPetals } from "./petals.js";
 import { Compositor } from "./compositor.js";
 import { createCompositorPanel } from "./compositorPanel.js";
+import { Fog } from "./fog.js";
+import { createFogPanel } from "./fogPanel.js";
 import "./style.css";
 
 const app = new App();
 let mossPanel = null;
 let compositor = null;
 let compositorPanel = null;
+let fog = null;
+let fogPanel = null;
 
 // charge scene.glb, puis crée boutons, plantes, cloches et lumières ;
-// ensuite, le compositing (colorimétrie, mise au point, bloom : touche C, voir compositor.js) ;
+// ensuite, le compositing (colorimétrie, mise au point, bloom : touche C, voir compositor.js)
+// et le brouillard (touche F, voir fog.js) ;
 // la mousse en brins pousse sur l'objet « Mousse » (voir moss.js), avec son panneau de réglage
 // (touche H, voir mossPanel.js) ; et l'évaporation de la plante verte (Geometry Nodes de
 // plant_green.blend refaits dans la page, voir evaporate.js)
@@ -25,6 +30,8 @@ app.init().then(() => {
   if (app.disposed) return;
   compositor = new Compositor(app);
   compositorPanel = createCompositorPanel(compositor);
+  fog = new Fog(compositor);
+  fogPanel = createFogPanel(fog);
   if (!app.model) return;
   const moss = growMoss(app.model);
   if (moss) mossPanel = createMossPanel(moss);
@@ -41,6 +48,8 @@ app.init().then(() => {
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
+    fogPanel?.dispose();
+    fog?.dispose();
     compositorPanel?.dispose();
     compositor?.dispose();
     mossPanel?.dispose();

@@ -3,18 +3,19 @@ import path from "node:path";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [reloadOnModelChange(), saveCompositorSettings()],
+  plugins: [reloadOnModelChange(), saveSettings("compositor"), saveSettings("fog")],
 });
 
 /**
- * « Enregistrer + appliquer » du panneau de compositing (touche C) : écrit les réglages reçus
- * dans src/compositor.json. Seulement avec npm run dev (le site publié n'écrit aucun fichier).
+ * « Enregistrer + appliquer » des panneaux de compositing (touche C) et de brouillard (touche F) :
+ * écrit les réglages reçus dans src/compositor.json ou src/fog.json. Seulement avec npm run dev
+ * (le site publié n'écrit aucun fichier).
  */
-function saveCompositorSettings() {
+function saveSettings(id) {
   return {
-    name: "save-compositor-settings",
+    name: `save-${id}-settings`,
     configureServer(server) {
-      server.middlewares.use("/__wonder/compositor", (req, res) => {
+      server.middlewares.use(`/__wonder/${id}`, (req, res) => {
         if (req.method !== "POST") {
           res.statusCode = 405;
           res.end("POST seulement");
@@ -25,12 +26,12 @@ function saveCompositorSettings() {
         req.on("end", () => {
           try {
             const settings = JSON.parse(body);
-            const file = path.join(server.config.root, "src", "compositor.json");
+            const file = path.join(server.config.root, "src", `${id}.json`);
             const known = JSON.parse(fs.readFileSync(file, "utf8"));
             // On n'écrit que les réglages connus, dans l'ordre du fichier.
             const clean = Object.fromEntries(Object.keys(known).map((key) => [key, settings[key] ?? known[key]]));
             fs.writeFileSync(file, JSON.stringify(clean, null, 2) + "\n");
-            server.config.logger.info("src/compositor.json enregistré", { timestamp: true });
+            server.config.logger.info(`src/${id}.json enregistré`, { timestamp: true });
             res.end("ok");
           } catch (error) {
             res.statusCode = 400;
