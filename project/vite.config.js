@@ -1,9 +1,46 @@
+import fs from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [reloadOnModelChange()],
+  plugins: [reloadOnModelChange(), saveCompositorSettings()],
 });
+
+/**
+ * « Enregistrer + appliquer » du panneau de compositing (touche C) : écrit les réglages reçus
+ * dans src/compositor.json. Seulement avec npm run dev (le site publié n'écrit aucun fichier).
+ */
+function saveCompositorSettings() {
+  return {
+    name: "save-compositor-settings",
+    configureServer(server) {
+      server.middlewares.use("/__wonder/compositor", (req, res) => {
+        if (req.method !== "POST") {
+          res.statusCode = 405;
+          res.end("POST seulement");
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+          try {
+            const settings = JSON.parse(body);
+            const file = path.join(server.config.root, "src", "compositor.json");
+            const known = JSON.parse(fs.readFileSync(file, "utf8"));
+            // On n'écrit que les réglages connus, dans l'ordre du fichier.
+            const clean = Object.fromEntries(Object.keys(known).map((key) => [key, settings[key] ?? known[key]]));
+            fs.writeFileSync(file, JSON.stringify(clean, null, 2) + "\n");
+            server.config.logger.info("src/compositor.json enregistré", { timestamp: true });
+            res.end("ok");
+          } catch (error) {
+            res.statusCode = 400;
+            res.end(String(error));
+          }
+        });
+      });
+    },
+  };
+}
 
 /**
  * Recharge la page quand un .glb de public/models/ change (Export All, git pull…).

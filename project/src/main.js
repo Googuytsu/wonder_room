@@ -2,16 +2,24 @@ import App from "./App.js";
 import { growMoss } from "./moss.js";
 import { createMossPanel } from "./mossPanel.js";
 import { setupEvaporate } from "./evaporate.js";
+import { Compositor } from "./compositor.js";
+import { createCompositorPanel } from "./compositorPanel.js";
 import "./style.css";
 
 const app = new App();
 let mossPanel = null;
+let compositor = null;
+let compositorPanel = null;
 
 // charge scene.glb, puis crée boutons, plantes, cloches et lumières ;
-// ensuite, la mousse en brins pousse sur l'objet « Mousse » (voir moss.js),
-// avec son panneau de réglage (touche H, voir mossPanel.js) ; et l'évaporation de la plante verte
-// (Geometry Nodes de plant_green.blend refaits dans la page, voir evaporate.js)
+// ensuite, le compositing (colorimétrie, mise au point, bloom : touche C, voir compositor.js) ;
+// la mousse en brins pousse sur l'objet « Mousse » (voir moss.js), avec son panneau de réglage
+// (touche H, voir mossPanel.js) ; et l'évaporation de la plante verte (Geometry Nodes de
+// plant_green.blend refaits dans la page, voir evaporate.js)
 app.init().then(() => {
+  if (app.disposed) return;
+  compositor = new Compositor(app);
+  compositorPanel = createCompositorPanel(compositor);
   if (!app.model) return;
   const moss = growMoss(app.model);
   if (moss) mossPanel = createMossPanel(moss);
@@ -20,6 +28,8 @@ app.init().then(() => {
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
+    compositorPanel?.dispose();
+    compositor?.dispose();
     mossPanel?.dispose();
     app.dispose();
   });
