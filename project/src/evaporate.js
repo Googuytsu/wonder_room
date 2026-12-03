@@ -130,8 +130,20 @@ function hideEvaporated(material, uniforms) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\n${COMMON}\nvarying float vEvaporation;`)
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvEvaporation = evaporation(toBlender(position));");
+      .replace(
+        "#include <common>",
+        `#include <common>\n${COMMON}\nuniform float uTimeScale; uniform float uIdleAmount;\nvarying float vEvaporation;`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+  float idlePhase = uCtrl.z * uTimeScale * 2.0;
+        float idleWave = sin(idlePhase + dot(position, vec3(4.0, 5.2, 3.8))) * 0.65
+          + sin(idlePhase * 0.72 + dot(position, vec3(-5.1, 3.6, 4.7))) * 0.35;
+        float idleAmplitude = max(length(position) * 0.07, 0.18);
+        transformed += normal * idleWave * idleAmplitude * uIdleAmount;
+  vEvaporation = evaporation(toBlender(position));`,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform float uThreshold;\nvarying float vEvaporation;")
       .replace("void main() {", "void main() {\n  if (vEvaporation > uThreshold) discard;");
@@ -159,22 +171,21 @@ attribute vec3 aBase; attribute vec3 aCloud; attribute float aSeed; attribute fl
   float cloudPulse = 1.0 + 0.18 * sin(cloudPhase);
   float idleBubble = aIdleBubble * uIdleAmount;
   float idleSize = mix(0.9, 1.15, aSeed);
-  float s = max(evapSize * cloudPulse, idleBubble * uSize * 2.2 * idleSize);
+  float s = max(evapSize * cloudPulse, idleBubble * uSize * 2.2 * idleSize * cloudPulse);
   vec3 noise = evapNoiseColor((base + vec3(0.0, 0.0, uCtrl.z * uTimeScale)) * uNoiseScale);
   vec3 offset = vec3(0.0, 0.0, e * uRise) + (noise - 0.5) * (e * uDrift);
-  float idlePhase = uCtrl.z * uTimeScale * 1.5 + aSeed * 6.28318;
-  vec3 idleOffset = vec3(
-    sin(idlePhase) * 0.8,
-    cos(idlePhase * 0.7) * 0.6,
-    1.2 + aSeed * 3.4 + sin(idlePhase * 0.5) * 0.7
-  );
-  offset += idleOffset * idleBubble;
-  vec3 evaporatedPosition = aBase + fromBlender(offset);
   vec3 cloudMotion = vec3(
     sin(cloudPhase) * 0.32,
     cos(cloudPhase * 0.8) * 0.24,
     sin(cloudPhase * 0.65) * 0.28
   );
+  vec3 idleOffset = vec3(
+    sin(cloudPhase) * 0.8,
+    cos(cloudPhase * 0.8) * 0.6,
+    1.2 + aSeed * 3.4 + sin(cloudPhase * 0.65) * 0.7
+  );
+  offset += (idleOffset + cloudMotion) * idleBubble;
+  vec3 evaporatedPosition = aBase + fromBlender(offset);
   vec3 transformed = mix(evaporatedPosition, aCloud + cloudMotion, e) + position * s;`);
   };
   material.customProgramCacheKey = () => "evaporate-particles";
@@ -279,7 +290,9 @@ class Evaporate {
       const elapsed = this.clock.getElapsedTime();
       const delta = elapsed - this.previousElapsed;
       this.previousElapsed = elapsed;
-      const isIdle = this.plant.current === this.plant.actions.idle;
+      const idleAction = this.plant.actions.idle;
+      const isIdle = !this.plant.playing
+        && (idleAction ? this.plant.current === idleAction : this.plant.current === null);
       this.idleAmount = THREE.MathUtils.damp(this.idleAmount, isIdle ? 1 : 0, 6, delta);
       this.uniforms.uIdleAmount.value = this.idleAmount;
       const c = this.controller.position; // relative à Plant_<couleur>, comme dans plant_green.blend
