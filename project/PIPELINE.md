@@ -44,6 +44,7 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 | `src/squeeze.js` | la plante noire serre l'île (longs tentacules, creux dans la roche et la mousse) | pour changer l'étreinte |
 | `src/blackSkin.js` | aspect de la plante noire : tubes à taches lumineuses, comme les tentacules qui serrent l'île | pour changer son aspect |
 | `src/pollen.js` | la plante orange distribue son pollen : de petites fleurs poussent sur l'île et les cailloux | pour changer le pollen ou les petites fleurs |
+| `src/petals.js` | la plante rouge s'effeuille au vent, par groupes, puis ses pétales repoussent | pour changer l'envol ou la repousse |
 | `src/moss.js` | mousse en brins sur l'objet « Mousse » (d'après iMoss, CC BY-NC) ; valeurs par défaut `MOSS_DEFAULTS` | pour changer l'aspect par défaut |
 | `src/mossPanel.js` | panneau de réglage de la mousse (touche H, lil-gui) | rarement |
 | `src/environment.js` | fond et éclairage d'ambiance (HDRI, couleur, image) réglés dans Blender | rarement |
@@ -311,6 +312,14 @@ Une fois ouverte, la plante orange souffle une **poussière** que le vent emport
 - **Réglages sans code** : propriétés personnalisées (nombres) sur l'Empty `Plant_orange`, dans `plant_orange.blend` : `pollen_max` (nombre de fleurs, les plus anciennes fanent au-delà), `pollen_rate` (graines par seconde), `pollen_burst` (graines du premier jet), `pollen_pebbles` (part qui vise les cailloux, 0 à 1), `pollen_stay` (secondes avant de faner, après la fin d'`exit`), `pollen_size` (taille des fleurs), `pollen_dust` (poussière par seconde, 0 = aucune), `pollen_wind` (force du vent), `pollen_delay` (attente après l'ouverture). Absentes : `POLLEN_DEFAULTS` en haut de `src/pollen.js`.
 - Si tu changes la durée d'`enter`, adapte `pollen_delay` : les fleurs doivent être en train d'éclore quand le pollen part.
 
+## Plante rouge : pétales au vent
+
+Tant que la plante rouge est active, des **rafales** emportent des groupes de pétales voisins. Direction, taille du groupe, fleur touchée et rythme sont **tirés au sort**. Un pétale parti disparaît au loin, puis un nouveau **repousse** depuis son attache. Au relâchement, les rafales s'arrêtent, les pétales en vol finissent leur route et ceux qui manquent repoussent : **jamais de retour en arrière**, à n'importe quel moment (`src/petals.js`).
+
+- **Blender garde** la forme, la couleur et le balancement (`SwayX`, `SwayZ`). Les shape keys `Fly0-3` et `Gone0-3` **ne se jouent plus dans la page**, mais garde-les : `Gone` sert à reconnaître les pétales (tous les sommets resserrés sur le même point forment un pétale).
+- **États** dans `plant_red.blend` : idle 1–91, enter 92–175, active 175–198 (aller-retour), exit 199–241. Ne mets pas tout dans `active` : sans `exit`, la plante passe d'un coup à `idle` au relâchement.
+- **Réglages sans code** : propriétés personnalisées (nombres) sur l'Empty `Plant_red`, dans `plant_red.blend` : `petals_group` (pétales par rafale), `petals_gust` (secondes entre deux rafales), `petals_speed` (vitesse du vent), `petals_life` (durée du vol), `petals_regrow` (secondes avant la repousse), `petals_delay` (attente après l'appui). Absentes : `PETALS_DEFAULTS` en haut de `src/petals.js`.
+
 ## Rendu : ce que le glTF ne transporte pas
 
 Le code n'ajoute **aucun mesh ni aucune lumière** de son choix (les Area sont recréées depuis Blender, voir « Lumières »). En plus du fond et de l'environnement (section précédente), il règle en haut de `src/App.js` :
@@ -333,6 +342,7 @@ Si tu changes l'un de ces réglages dans Blender, il faut changer la constante c
 
 | Symptôme | Cause probable | Solution |
 |---|---|---|
+| Une plante a ses **anciens** réglages dans la page après *Export All* | `scene.blend` était déjà ouvert quand `plant_<couleur>.blend` a changé (pull, ou autre fenêtre) : Blender garde l'ancienne version en mémoire | Outliner → *Blender File* → *Libraries* → clic droit sur `plant_<couleur>.blend` → *Reload*, puis *Export All* |
 | Push bloqué : « `Plant_red` introuvable » | objet renommé, supprimé ou sorti de la collection `EXPORT` | remettre le nom exact, refaire *Export All*, `git commit --amend` ou nouveau commit |
 | Push bloqué : « `Plant_red` n'a aucun clip » | actions hors des pistes NLA | les ranger dans une piste NLA (*Push Down*), réexporter |
 | Push bloqué : « Clip « Action.001 » anime Plant_red sans en faire partie » | action de la plante pas renommée, ou rangée dans `scene.blend` | la renommer `Plant_<couleur>_<état>`, ou indiquer les images des états (Wonder → États de la plante) |
