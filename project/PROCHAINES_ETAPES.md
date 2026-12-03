@@ -20,6 +20,7 @@ Les animations doivent **interagir avec les autres éléments**, sembler **moins
 | Plante noire : attrape les cailloux | `src/grab.js` | 2 à 4 cailloux tirés au sort, balancés puis lancés. Réglages : propriétés `grab_*` sur `Plant_black` (voir PIPELINE.md). |
 | Plante noire : serre l'île | `src/squeeze.js` | 3 longs tentacules font ~3 tours de l'île et la compriment. Un appui sur deux, en alternance avec les cailloux. Réglages : propriétés `squeeze_*` sur `Plant_black` (voir PIPELINE.md). |
 | Plante noire : même aspect partout | `src/blackSkin.js` | La plante reprend le dessin des tentacules qui serrent l'île. Les rubans de Blender sont cachés dans la page, leurs os et couleurs restent utilisés. |
+| Plante orange : pollen et petites fleurs | `src/pollen.js` | Poussière portée par le vent, et graines qui font pousser jusqu'à 140 petites fleurs sur l'île et les cailloux ; elles fanent 5 s après la fin de l'animation. Réglages : propriétés `pollen_*` sur `Plant_orange` (voir PIPELINE.md). |
 | Boutons vivants | `src/Button3D.js` | Flottement, recul élastique dans l'axe de la caméra, rotation en boucle quand actif (un axe par bouton). Réglages : `BUTTON_MOTION`. |
 
 ## Les idées de l'équipe (à faire)
