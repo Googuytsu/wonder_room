@@ -66,13 +66,13 @@ function centerSunShadow(light) {
   light.parent.updateWorldMatrix(true, false);
   light.parent.worldToLocal(light.position.set(0, 0, 0));
   const { camera, mapSize } = light.shadow;
-  mapSize.set(4096, 4096);
+  mapSize.set(16000, 16000); // plus grand que le maximum de 4096, pour les ombres de l'île
   camera.left = camera.bottom = -SUN_SHADOW_REACH;
   camera.right = camera.top = SUN_SHADOW_REACH;
   camera.near = -SUN_SHADOW_REACH * 2;
   camera.far = SUN_SHADOW_REACH * 2;
-  light.shadow.intensity = 0.9;
-  light.shadow.radius = 10;
+  light.shadow.intensity = 0.5;
+  light.shadow.radius = 30;
   camera.updateProjectionMatrix();
 }
 
