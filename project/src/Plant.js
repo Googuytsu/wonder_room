@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PLANT_DEFAULTS, LOOPING_STATES, modeProperty, directionProperty } from "./sceneContract.js";
+import { PLANT_DEFAULTS, LOOPING_STATES, modeProperty, directionProperty, framesProperty } from "./sceneContract.js";
 
 /**
  * Une plante venue de scene.glb, pilotée comme une petite machine à états.
@@ -89,7 +89,9 @@ export default class Plant extends EventTarget {
     if (action !== this.current) return;
     if (action === this.actions.enter) {
       if (this.playing) {
-        if (this.actions.active) this.goTo("active"); // sinon : figée sur la fin d'enter
+        // Sans fondu si enter finit sur l'image où active commence (états découpés sur une même
+        // timeline) : les poses sont identiques, un fondu ne ferait que freiner le début d'active.
+        if (this.actions.active) this.goTo("active", this.joins("enter", "active") ? 0 : this.fade); // sinon : figée sur la fin d'enter
       } else {
         this.goTo(this.actions.exit ? "exit" : "idle"); // relâché pendant enter
       }
@@ -99,6 +101,15 @@ export default class Plant extends EventTarget {
       if (this.playing) this.goTo(this.actions.enter ? "enter" : "active", 0); // appuyé pendant exit
       else this.goTo("idle", 0);
     }
+  }
+
+  // true si l'état `a` (joué en avant) finit sur l'image où l'état `b` (joué en avant) commence.
+  joins(a, b) {
+    const data = this.root.userData;
+    const fa = data[framesProperty(a)];
+    const fb = data[framesProperty(b)];
+    const forward = (state) => (data[directionProperty(state)] ?? PLANT_DEFAULTS.direction) === "forward";
+    return Array.isArray(fa) && Array.isArray(fb) && fa[1] === fb[0] && forward(a) && forward(b);
   }
 
   // Passe en fondu de l'action en cours à celle de `state`. Un état sans clip = pose de repos.
