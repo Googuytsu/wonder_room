@@ -382,6 +382,7 @@ Si tu changes l'un de ces réglages dans Blender, il faut changer la constante c
 | La page montre toujours l'ancienne version | cache du navigateur | rechargement forcé : *Ctrl+Shift+R* |
 | Une plante manque dans `scene.blend` | `plant_<couleur>.blend` renommé ou déplacé | *File → External Data → Report Missing Files*, puis *Relocate* dans l'Outliner (mode *Blender File*) |
 | Entre `enter` et `active`, la plante « saute » | `active` ne tient pas ce que `enter` a changé | voir la règle des clips plus haut |
+| `idle` ou `active` « saute » à chaque tour | la dernière image de l'état n'a pas la même pose que la première (vécu : `Plant_black`, `idle` coupé à 60 alors que la boucle finit à 97) | Wonder → États de la plante : mettre la **fin** sur l'image où la pose de départ revient, ou choisir *Aller-retour* |
 | Survoler un bouton en colore un autre | deux boutons partagent un matériau | *Make Single User* sur le matériau |
 | `npm run update` : « Diverging branches can't be fast-forwarded » | tu as des commits locaux, et il y en a de nouveaux sur le dépôt | `git pull --rebase`, ou demander de l'aide avant de fusionner |
 | Push très lent, ou « ⚠ Maillage … triangles » au push | un maillage trop dense | si tu veux alléger : Wonder → Poids de la géométrie → Alléger (réversible : Annuler) |
