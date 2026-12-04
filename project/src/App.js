@@ -7,6 +7,7 @@ import RemoteControl from "./RemoteControl.js";
 import { prepareLights, addLightTracks } from "./lights.js";
 import { sortClips } from "./clips.js";
 import { applyEnvironment } from "./environment.js";
+import { optimizeModel } from "./optimize.js";
 import {
   MODEL_URL,
   STATION_IDS,
@@ -25,6 +26,9 @@ const ENVIRONMENT_COLOR = "#ffffff";
 // Rendu (Blender → Render Properties → Color Management) : AgX, exposition 0.
 const TONE_MAPPING = THREE.AgXToneMapping;
 const EXPOSURE = 0; // en « stops », comme dans Blender
+
+// Finesse maximale de l'image (pixels calculés par pixel CSS). Le coût et la mémoire montent au carré.
+const MAX_PIXEL_RATIO = 1.5;
 
 export default class App {
   // Le constructeur ne prépare que ce qui ne dépend pas de scene.glb.
@@ -64,6 +68,7 @@ export default class App {
 
     this.model = gltf.scene; // tout le contenu de la collection EXPORT de scene.blend
     this.clips = gltf.animations; // les AnimationClip, nommés comme les actions Blender
+    optimizeModel(this.model); // verre et textures allégés (voir optimize.js)
     this.scene.add(this.model);
 
     this.createStations();
@@ -115,11 +120,13 @@ export default class App {
 
   createRenderer() {
     // alpha : le fond peut être transparent (image ou fond HTML derrière la 3D, réglé dans Blender)
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // pas d'antialias ici : il est fait dans le compositing (compositor.js), le refaire coûterait de la mémoire
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
     this.renderer.toneMapping = TONE_MAPPING;
     this.renderer.toneMappingExposure = 2 ** EXPOSURE; // Blender compte en stops : +1 = deux fois plus clair
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false; // ombres recalculées une seule fois par image, voir render()
     document.body.appendChild(this.renderer.domElement);
   }
 
@@ -310,6 +317,9 @@ export default class App {
     this.controls.update();
     for (const station of this.stations) station.button?.update();
     this.updateAnimations();
+    // À chaque image, même si c'est coûteux : une image sur deux, une plante qui bouge reçoit l'ombre de
+    // sa pose d'avant, et ses ombres clignotent (très visible sur la plante rose).
+    this.renderer.shadowMap.needsUpdate = true;
     this.backdrop?.render(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera);
   }

@@ -17,17 +17,22 @@ import { PLANT_DEFAULTS, LOOPING_STATES, modeProperty, directionProperty } from 
  *   - pas d'exit   → retour direct à idle ;
  *   - pas d'idle   → pose de repos immobile.
  *
+ * À chaque changement d'état, la plante émet « state » (detail.state, et detail.duration :
+ * durée de son clip en secondes, 0 sans clip) : sound.js s'en sert.
+ *
  * Même API que FbxAnimation (setPlaying, update, dispose) : App.handleRemoteUpdate ne change pas.
  */
-export default class Plant {
+export default class Plant extends EventTarget {
   /**
    * @param {THREE.Object3D} root   L'Empty Plant_<id> du glb (racine du mixer).
    * @param {Object<string, THREE.AnimationClip>} clips  { idle, enter, active, exit }, tous optionnels.
    */
   constructor({ root, clips }) {
+    super();
     this.root = root;
     this.playing = false;
     this.current = null; // action en cours (null = pose de repos)
+    this.state = null; // nom de l'état en cours : idle, enter, active ou exit
 
     // Propriété personnalisée Blender → userData (option d'export « Custom Properties »).
     this.fade = root.userData.fade ?? PLANT_DEFAULTS.fade;
@@ -100,6 +105,7 @@ export default class Plant {
   goTo(state, fade = this.fade) {
     const next = this.actions[state] ?? null;
     const previous = this.current;
+    this.state = state;
     if (next === previous) return;
 
     if (next) {
@@ -114,6 +120,8 @@ export default class Plant {
       previous.fadeOut(fade);
     }
     this.current = next;
+    const duration = next ? next.getClip().duration / Math.abs(next.timeScale) : 0;
+    this.dispatchEvent(new CustomEvent("state", { detail: { state, duration } }));
   }
 
   update(delta) {

@@ -16,6 +16,7 @@ export default class FbxAnimation {
       object.traverse((child) => {
         if (!child.isMesh) return;
         child.castShadow = true;
+        child.shadow.intensity = 0.1;
         child.receiveShadow = true;
         if (color) child.material.color.set(color);
       });

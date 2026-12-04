@@ -124,7 +124,7 @@ function hideEvaporated(material, uniforms) {
 }
 
 // --- Particules : bulles d'évaporation et quelques bulles flottantes en idle --------------------
-function particleMaterial(source, uniforms) {
+function particleMaterial(source, uniforms, name) {
   const material = source.clone();
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -159,7 +159,7 @@ attribute vec3 aBase; attribute vec3 aCloud; attribute float aSeed; attribute fl
   vec3 evaporatedPosition = aBase + fromBlender(offset);
   vec3 transformed = mix(evaporatedPosition, aCloud + cloudMotion, e) + position * s;`);
   };
-  material.customProgramCacheKey = () => "evaporate-particles";
+  material.customProgramCacheKey = () => `evaporate-particles-${name}`;
   return material;
 }
 
@@ -252,7 +252,10 @@ class Evaporate {
     geometry.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seeds, 1));
     geometry.setAttribute("aIdleBubble", new THREE.InstancedBufferAttribute(idleBubbles, 1));
     sphere.dispose();
-    this.particles = new THREE.Mesh(geometry, particleMaterial(original, this.uniforms));
+    this.particles = new THREE.Mesh(geometry, particleMaterial(original, this.uniforms, "lit"));
+    // L'ombre suit les particules (sans ça, elles feraient toutes l'ombre d'une grosse boule au pied de la plante).
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    this.particles.customDepthMaterial = particleMaterial(depth, this.uniforms, "depth");
     this.particles.name = `${mesh.name}_particules`;
     this.particles.frustumCulled = false; // déplacées dans le shader
     this.particles.castShadow = mesh.castShadow;
@@ -271,6 +274,10 @@ class Evaporate {
       this.uniforms.uIdleAmount.value = this.idleAmount;
       const c = this.controller.position; // relative à Plant_<couleur>, comme dans plant_green.blend
       this.uniforms.uCtrl.value.set(c.x, -c.z, elapsed * FPS);
+      // Rien ne s'évapore (voir evaporation() plus haut) : seules les bulles d'idle, rangées en
+      // premier, ont une taille. Inutile de calculer les milliers d'autres.
+      const evaporating = c.x > params.offset && -c.z < params.offset + params.spread + params.duration;
+      geometry.instanceCount = evaporating ? count : Math.min(count, IDLE_BUBBLES_PER_MESH);
     };
     mesh.onBeforeRender = update;
     this.particles.onBeforeRender = update;

@@ -11,6 +11,7 @@ import { Compositor } from "./compositor.js";
 import { createCompositorPanel } from "./compositorPanel.js";
 import { Fog } from "./fog.js";
 import { createFogPanel } from "./fogPanel.js";
+import { setupSound } from "./sound.js";
 import "./style.css";
 
 const app = new App();
@@ -19,6 +20,7 @@ let compositor = null;
 let compositorPanel = null;
 let fog = null;
 let fogPanel = null;
+let sound = null;
 
 // charge scene.glb, puis crée boutons, plantes, cloches et lumières ;
 // ensuite, le compositing (colorimétrie, mise au point, bloom : touche C, voir compositor.js)
@@ -32,6 +34,7 @@ app.init().then(() => {
   compositorPanel = createCompositorPanel(compositor);
   fog = new Fog(compositor);
   fogPanel = createFogPanel(fog);
+  sound = setupSound(app); // vent en fond et son des boutons (voir sound.js)
   if (!app.model) return;
   const moss = growMoss(app.model);
   if (moss) mossPanel = createMossPanel(moss);
@@ -48,6 +51,7 @@ app.init().then(() => {
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
+    sound?.dispose();
     fogPanel?.dispose();
     fog?.dispose();
     compositorPanel?.dispose();

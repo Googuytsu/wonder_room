@@ -220,6 +220,9 @@ class Squeeze {
     this.hold = 0; // secondes passées à serrer
     this.amount = 0; // force de l'étreinte, 0 à ~1
     this.fresh = true; // le trajet préparé n'a pas encore servi
+    this.growing = false; // les tentacules avancent autour de l'île
+    this.retreating = false; // ils se retirent
+    this.contraction = -1; // numéro de la contraction en cours (-1 = ne serre pas)
 
     this.texture = new THREE.DataTexture(
       new Uint16Array(MAP_SIZE * MAP_SIZE * 4), MAP_SIZE, MAP_SIZE, THREE.RGBAFormat, THREE.HalfFloatType,
@@ -504,6 +507,20 @@ class Squeeze {
     // Force : légère pendant la pousse, puis des contractions brusques suivies d'un relâchement lent.
     const wrapped = open && this.clock >= duration;
     this.hold = wrapped ? this.hold + delta : 0;
+    // Annoncés sur la plante, pour sound.js : début et fin de la pousse (« grow », « grow-end » : île
+    // entourée ou bouton relâché), chaque contraction (« squeeze »), début et fin du retrait
+    // (« retreat », « retreat-end »).
+    // detail.duration : secondes que le mouvement va encore durer.
+    const announce = (type, seconds = 0) => this.plant.dispatchEvent(new CustomEvent(type, { detail: { duration: seconds } }));
+    const growing = open && this.clock > 0 && !wrapped;
+    if (growing !== this.growing) announce(growing ? "grow" : "grow-end", duration - this.clock);
+    this.growing = growing;
+    const retreating = !open && this.clock > 0;
+    if (retreating !== this.retreating) announce(retreating ? "retreat" : "retreat-end", (this.clock / duration) * settings.retreat);
+    this.retreating = retreating;
+    const contraction = wrapped ? Math.floor(this.hold / settings.period) : -1;
+    if (wrapped && contraction !== this.contraction) this.plant.dispatchEvent(new CustomEvent("squeeze"));
+    this.contraction = contraction;
     let target = open ? 0.3 * clamp01(this.clock / duration) : 0;
     if (wrapped) target = this.hold % settings.period < 0.55 ? 1 : 0.6;
     const speed = target > this.amount ? 10 : open ? 1.8 : 6;

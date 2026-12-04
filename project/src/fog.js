@@ -18,7 +18,7 @@ import SAVED from "./fog.json";
 
 export const FOG_DEFAULTS = Object.freeze({ ...SAVED });
 
-const STEPS = 20; // échantillons par rayon
+const STEPS = 12; // échantillons par rayon
 const NOISE_SIZE = 32; // côté du cube de bruit, répété à l'infini
 
 const vertexShader = /* glsl */ `
@@ -96,9 +96,10 @@ const MixShader = {
 
 // Étape 1 : le brouillard seul, dans sa propre image.
 class FogPass extends Pass {
-  constructor(camera) {
+  constructor(camera, sceneTarget) {
     super();
     this.camera = camera;
+    this.sceneTarget = sceneTarget; // l'image de la scène, avec sa profondeur (ScenePass)
     this.needsSwap = false; // ne touche pas à l'image de la scène
     this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     this.noise = noiseTexture();
@@ -128,10 +129,10 @@ class FogPass extends Pass {
     this.target.setSize(width, height);
   }
 
-  render(renderer, writeBuffer, readBuffer) {
+  render(renderer) {
     const { uniforms } = this.material;
-    uniforms.tDepth.value = readBuffer.depthTexture;
-    uniforms.tScene.value = readBuffer.texture;
+    uniforms.tDepth.value = this.sceneTarget.depthTexture;
+    uniforms.tScene.value = this.sceneTarget.texture;
     uniforms.toWorld.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
     renderer.setRenderTarget(this.target);
     this.quad.render(renderer);
@@ -178,10 +179,10 @@ function noiseTexture() {
 export class Fog {
   /** @param {import("./compositor.js").Compositor} compositor */
   constructor(compositor, settings = FOG_DEFAULTS) {
-    const { app, composer } = compositor;
+    const { app, composer, scenePass } = compositor;
     this.composer = composer;
     this.settings = { ...FOG_DEFAULTS, ...settings };
-    this.fogPass = new FogPass(app.camera);
+    this.fogPass = new FogPass(app.camera, scenePass.target);
     this.mixPass = new ShaderPass(MixShader);
     this.mixPass.uniforms.tFog.value = this.fogPass.target.texture;
     composer.insertPass(this.fogPass, 1); // juste après la scène

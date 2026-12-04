@@ -43,12 +43,37 @@ export function prepareLights(model) {
 // Elle n'éclaire que les matériaux Standard / Physical (ceux du glTF) et ne fait pas d'ombre.
 function createAreaLight(node) {
   const { width, height, color, intensity } = node.userData[LIGHT_PROPS.area];
-  const light = new THREE.RectAreaLight(new THREE.Color().fromArray(color), intensity, width, height);
+  const light = new THREE.RectAreaLight(
+    new THREE.Color().fromArray(color),
+    intensity,
+    width,
+    height,
+  );
   light.name = `${node.name}_area`;
   // Pas de rotation : l'export tourne déjà le nœud d'une lampe pour que son -Z local
   // soit la direction d'éclairage, comme pour la RectAreaLight.
   node.add(light);
   return light;
+}
+
+// Un Sun éclaire toute la scène, où qu'il soit posé dans Blender : seule sa rotation compte. Mais
+// three.js calcule ses ombres dans une boîte qui part de sa position : posé au milieu de l'île, il
+// n'y avait aucune ombre de ce qui est au-dessus. On centre donc cette boîte sur la scène, et elle
+// s'étend autant derrière le Sun que devant (near négatif).
+const SUN_SHADOW_REACH = 10; // demi-côté de la boîte, autour du centre de la scène
+
+function centerSunShadow(light) {
+  light.parent.updateWorldMatrix(true, false);
+  light.parent.worldToLocal(light.position.set(0, 0, 0));
+  const { camera, mapSize } = light.shadow;
+  mapSize.set(4096, 4096);
+  camera.left = camera.bottom = -SUN_SHADOW_REACH;
+  camera.right = camera.top = SUN_SHADOW_REACH;
+  camera.near = -SUN_SHADOW_REACH * 2;
+  camera.far = SUN_SHADOW_REACH * 2;
+  light.shadow.intensity = 0.9;
+  light.shadow.radius = 10;
+  camera.updateProjectionMatrix();
 }
 
 function setupShadow(light, shadow) {
@@ -59,11 +84,8 @@ function setupShadow(light, shadow) {
   light.shadow.radius = 4;
   light.shadow.bias = -0.0005;
   if (light.isDirectionalLight) {
-    light.shadow.mapSize.set(2048, 2048);
-    light.shadow.camera.left = -8;
-    light.shadow.camera.right = 8;
-    light.shadow.camera.top = 8;
-    light.shadow.camera.bottom = -8;
+    light.shadow.normalBias = 0.03; // évite les rayures sur les faces presque parallèles au soleil
+    centerSunShadow(light);
   } else {
     // Point : 6 rendus par image (un par face d'un cube) ; Spot : un seul, comme un Sun.
     light.shadow.mapSize.set(1024, 1024);
@@ -81,8 +103,18 @@ export function addLightTracks(clips, animated) {
     for (const [name, { times, intensity, color }] of Object.entries(perClip)) {
       const tracks = [];
       // Piste désignée par l'uuid : pas de souci de nom (points, doublons…).
-      if (intensity) tracks.push(new THREE.NumberKeyframeTrack(`${light.uuid}.intensity`, times, intensity));
-      if (color) tracks.push(new THREE.ColorKeyframeTrack(`${light.uuid}.color`, times, color));
+      if (intensity)
+        tracks.push(
+          new THREE.NumberKeyframeTrack(
+            `${light.uuid}.intensity`,
+            times,
+            intensity,
+          ),
+        );
+      if (color)
+        tracks.push(
+          new THREE.ColorKeyframeTrack(`${light.uuid}.color`, times, color),
+        );
 
       let clip = clips.find((c) => c.name === name);
       if (!clip) {

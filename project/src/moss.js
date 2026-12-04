@@ -29,6 +29,7 @@ export const MOSS_DEFAULTS = {
   tipColor: "#252d24", // pointe des brins
   showSource: false, // afficher l'objet « Mousse » de Blender sous les brins
   underColor: "#a7e387", // sa couleur, s'il est affiché
+  shadowStrength: 0.65, // ombres des autres éléments sur les brins (0 = aucune, 1 = noir)
 };
 
 const IMOSS_RADIUS = 3; // rayon de la boule d'iMoss : ses réglages sont faits pour cette taille
@@ -36,6 +37,8 @@ const IMOSS_RADIUS = 3; // rayon de la boule d'iMoss : ses réglages sont faits 
 // Vertex shader d'iMoss (Made by Hieu Le — leduchieu.com). Changements : position monde
 // réelle (vWorldPos), brins posés sur une surface quelconque au lieu d'une sphère.
 const vertexShader = /* glsl */ `
+#include <common>
+#include <shadowmap_pars_vertex>
 uniform float uTime;
 uniform float uWindSpeed;
 uniform float uWindAmplitude;
@@ -100,12 +103,25 @@ void main() {
   vNormal = normalize((modelMatrix * vec4(aNormal, 0.0)).xyz);
   vLengthScale = aLengthScale;
   gl_Position = projectionMatrix * viewMatrix * world;
+
+  // Ombres reçues : lues un peu au-dessus de la surface, sinon la roche ombrerait ses propres brins.
+  vec4 worldPosition = vec4(world.xyz + vNormal * 0.04, 1.0);
+  vec4 mvPosition = viewMatrix * worldPosition;
+  vec3 transformedNormal = normalize((viewMatrix * vec4(vNormal, 0.0)).xyz);
+  #include <shadowmap_vertex>
 }
 `;
 
 // Fragment shader d'iMoss (Made by Hieu Le — leduchieu.com). Changements : sans brouillard ni
 // assombrissement centré sur la boule.
 const fragmentShader = /* glsl */ `
+#include <common>
+#include <packing>
+#include <lights_pars_begin>
+#include <shadowmap_pars_fragment>
+#include <shadowmask_pars_fragment>
+
+uniform float uShadowStrength;
 uniform vec3 uBaseColor;
 uniform vec3 uTipColor;
 
@@ -154,6 +170,15 @@ void main() {
   litColor += vec3(1.0, 0.78, 0.3) * glow * 1.5; // lueur (subsurface) d'iMoss
   litColor *= 1.0 + longFactor * 0.6;
 
+  // Ombres portées des autres éléments. Les faces qui tournent le dos au soleil gardent leur
+  // éclairage d'iMoss (contre-jour) : elles sont déjà à l'ombre de la roche elle-même.
+  float facingSun = 1.0;
+  #if NUM_DIR_LIGHTS > 0
+    vec3 sunDir = inverseTransformDirection(directionalLights[0].direction, viewMatrix);
+    facingSun = smoothstep(0.0, 0.3, dot(normal, sunDir));
+  #endif
+  litColor *= 1.0 - uShadowStrength * facingSun * (1.0 - getShadowMask());
+
   if (t < 0.03) discard; // coupe nette à la racine (iMoss)
   // Couleurs d'iMoss telles quelles : pas de tone mapping ni de conversion sRGB (qui les
   // éclairciraient et les délaveraient par rapport à l'original).
@@ -165,9 +190,9 @@ void main() {
 const noise3D = (x, y, z) =>
   Math.sin(x * 1.7 + y * 0.3) * Math.cos(y * 1.3 + z * 0.7) * 0.5 + Math.sin(z * 0.9 + x * 1.1) * 0.3 + 0.5;
 
-// Un brin : bande effilée de 6 segments (iMoss), hauteur et largeur à l'échelle de l'objet.
+// Un brin : bande effilée de 2 segments (iMoss : 6, invisibles sur des brins de quelques pixels), hauteur et largeur à l'échelle de l'objet.
 function bladeGeometry(width, height) {
-  const segs = 6;
+  const segs = 2;
   const verts = [];
   const uvs = [];
   const index = [];
@@ -231,7 +256,10 @@ export class Moss {
       vertexShader,
       fragmentShader,
       side: THREE.DoubleSide,
+      lights: true, // three.js fournit les lumières et leurs ombres au shader
       uniforms: {
+        ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+        uShadowStrength: { value: 0 },
         uTime: { value: 0 },
         uWindSpeed: { value: 0 },
         uWindAmplitude: { value: 0 },
@@ -245,6 +273,7 @@ export class Moss {
 
     this.mesh = new THREE.Mesh(this.buildBlades(), this.material);
     this.mesh.name = `${source.name}_brins`;
+    this.mesh.receiveShadow = true; // la roche projette déjà l'ombre de l'île : les brins n'en ajoutent pas
     this.mesh.frustumCulled = false; // brins décalés dans le shader : la boîte englobante ne compte plus
     // Même place que l'objet : enfant de son parent, même transformation.
     this.mesh.position.copy(source.position);
@@ -282,6 +311,7 @@ export class Moss {
     u.uWindAmplitude.value = s.windAmplitude;
     u.uLengthMultiplier.value = s.lengthMultiplier;
     u.uClumpStrength.value = s.clumpStrength;
+    u.uShadowStrength.value = s.shadowStrength;
     u.uBaseColor.value.set(s.baseColor);
     u.uTipColor.value.set(s.tipColor);
     this.source.material.color.set(s.underColor);

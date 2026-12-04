@@ -36,6 +36,7 @@ export function createMossPanel(moss) {
   look.add(s, "windAmplitude", 0, 1.5, 0.01).name("Force du vent").onChange(live("windAmplitude"));
   look.addColor(s, "baseColor").name("Couleur racine").onChange(live("baseColor"));
   look.addColor(s, "tipColor").name("Couleur pointe").onChange(live("tipColor"));
+  look.add(s, "shadowStrength", 0, 1, 0.01).name("Ombres reçues").onChange(live("shadowStrength"));
   look.add(s, "showSource").name("Objet Blender (dessous)").onChange(live("showSource"));
   look.addColor(s, "underColor").name("Couleur dessous").onChange(live("underColor"));
 

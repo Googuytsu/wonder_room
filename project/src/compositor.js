@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { Pass } from "three/addons/postprocessing/Pass.js";
+import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
@@ -156,19 +156,48 @@ const GradeShader = {
 };
 
 // La scène et le fond HDRI, comme App.render() les dessine, mais dans la chaîne de compositing.
+// Elle a sa propre image, la seule avec anticrénelage (MSAA) et profondeur : ces deux options prennent
+// beaucoup de mémoire, et les étapes suivantes n'en ont pas besoin. Le résultat est ensuite copié.
 class ScenePass extends Pass {
   constructor(app) {
     super();
     this.app = app;
     this.needsSwap = false;
+    this.target = new THREE.WebGLRenderTarget(1, 1, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+      depthTexture: new THREE.DepthTexture(1, 1),
+    });
+    this.copy = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: this.target.texture } },
+      vertexShader: FocusShader.vertexShader,
+      fragmentShader: "uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }",
+      blending: THREE.NoBlending,
+      depthTest: false,
+      depthWrite: false,
+    }));
+  }
+
+  setSize(width, height) {
+    this.target.setSize(width, height);
+  }
+
+  dispose() {
+    this.target.depthTexture.dispose();
+    this.target.dispose();
+    this.copy.material.dispose();
+    this.copy.dispose();
   }
 
   render(renderer, writeBuffer, readBuffer) {
     const { app } = this;
-    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+    renderer.setRenderTarget(this.target);
     renderer.autoClearColor = true;
     app.backdrop?.render(renderer, app.camera); // le fond se dessine puis laisse la couleur intacte
     renderer.render(app.scene, app.camera);
+    renderer.autoClearColor = true;
+    renderer.setRenderTarget(readBuffer);
+    this.copy.render(renderer);
     renderer.autoClearColor = !app.backdrop;
   }
 }
@@ -181,12 +210,11 @@ export class Compositor {
     const renderer = app.renderer;
     this.baseExposure = renderer.toneMappingExposure;
 
-    // Cible de rendu avec texture de profondeur (pour la mise au point) et anticrénelage (MSAA).
+    // Images de travail des étapes : simples, sans profondeur ni anticrénelage (voir ScenePass).
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const target = new THREE.WebGLRenderTarget(size.x, size.y, {
       type: THREE.HalfFloatType,
-      samples: 4,
-      depthTexture: new THREE.DepthTexture(size.x, size.y),
+      depthBuffer: false,
     });
     this.composer = new EffectComposer(renderer, target);
 
@@ -237,7 +265,7 @@ export class Compositor {
     u.cameraNear.value = camera.near;
     u.cameraFar.value = camera.far;
     u.isOrtho.value = !!camera.isOrthographicCamera;
-    u.tDepth.value = this.composer.readBuffer.depthTexture;
+    u.tDepth.value = this.scenePass.target.depthTexture;
     const followed = controls ? camera.position.distanceTo(controls.target) : s.focusDistance;
     u.focusDistance.value = (s.focusFollowTarget ? followed : s.focusDistance) + s.focusOffset;
     this.gradePass.uniforms.time.value = (performance.now() / 1000) % 100;
@@ -285,6 +313,7 @@ export class Compositor {
     renderer.render = this.realRender;
     renderer.toneMappingExposure = this.baseExposure;
     if (!this.app.disposed) renderer.setAnimationLoop(this.appRender);
+    this.scenePass.dispose();
     this.composer.dispose();
   }
 }

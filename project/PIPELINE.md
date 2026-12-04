@@ -48,6 +48,7 @@ npm run dev        # puis ouvrir http://localhost:5173/?color=<ta couleur>
 | `src/moss.js` | mousse en brins sur l'objet « Mousse » (d'après iMoss, CC BY-NC) ; valeurs par défaut `MOSS_DEFAULTS` | pour changer l'aspect par défaut |
 | `src/mossPanel.js` | panneau de réglage de la mousse (touche H, lil-gui) | rarement |
 | `src/fog.js`, `src/fogPanel.js` | brouillard de la page et son panneau (touche F) ; valeurs dans `src/fog.json` | rarement : tout se règle dans le panneau |
+| `src/sound.js` | sons de la page : vent en boucle, son au hasard à chaque clic sur un bouton, sons des plantes bleue, rouge, orange, verte et noire ; réglages dans `SOUND` | pour changer un son ou un volume |
 | `src/environment.js` | fond et éclairage d'ambiance (HDRI, couleur, image) réglés dans Blender | rarement |
 | `src/clips.js` | range les clips : états des plantes (par nom ou par images), décor en boucle | rarement |
 
@@ -224,7 +225,7 @@ Le glTF n'exporte que Point, Spot et Sun, sans la case *Shadow* ni les animation
 | Point, Spot, Sun | même type, même couleur et puissance |
 | Area (Square, Rectangle) | `RectAreaLight` de même taille (échelle de l'objet comprise), couleur et puissance |
 | Area (Disk, Ellipse) | rectangle de même surface |
-| case *Shadow* | ombre pour Point, Spot et Sun. Pas d'ombre d'Area : three.js ne sait pas faire |
+| case *Shadow* | ombre pour Point, Spot et Sun (la position du Sun ne compte pas, seulement sa rotation). Pas d'ombre d'Area : three.js ne sait pas faire |
 | déplacement animé | comme n'importe quel objet animé |
 | puissance (*Power*) ou couleur animée dans `Plant_<couleur>_<état>` | jouée avec le clip du même nom (même s'il n'anime que la lampe) |
 
@@ -261,7 +262,7 @@ Dans la page, l'objet **`Mousse`** de `scene.blend` est couvert de brins de mous
 - Les brins poussent sur toute sa surface, orientés selon ses normales, en mèches qui se suivent, plus longs sur les flancs. Leur taille suit celle de l'objet.
 - **Réglages : touche H** dans la page, qui affiche ou cache le panneau (caché par défaut). Longueur, mèches, vent et couleurs changent en direct ; densité et taille des brins reconstruisent la mousse. Quand le résultat te plaît : **Copier les réglages**, puis colle le bloc à la place de `MOSS_DEFAULTS` en haut de `src/moss.js`, et ces valeurs deviennent celles par défaut. **Revenir aux valeurs par défaut** annule tes essais. Les réglages du panneau ne sont pas gardés au rechargement de la page.
 - Coût : environ 40 000 brins pour le rocher actuel, négligeable au rendu (~1 ms par image).
-- La mousse garde les couleurs et l'éclairage d'iMoss (lumière du dessus et contre-jour intégrés) : elle ne reçoit ni les lumières de la scène, ni les ombres.
+- La mousse garde les couleurs et l'éclairage d'iMoss (lumière du dessus et contre-jour intégrés) : elle ne reçoit pas les lumières de la scène, mais elle reçoit leurs ombres (réglage *Ombres reçues* du panneau H, `shadowStrength`).
 - Branchée dans `src/main.js` (après le chargement de `scene.glb`) : `App.js` n'est pas modifié. Sans objet `Mousse`, rien ne change.
 
 ## Évaporation de la plante verte (Geometry Nodes refaits dans la page)
@@ -329,6 +330,15 @@ Un brouillard en nappes dérive autour de l'île. Il est calculé pour chaque pi
 - **Enregistrer + appliquer** écrit `src/fog.json` (seulement avec `npm run dev`) : **à committer** pour que tout le monde l'ait. **Revenir aux réglages enregistrés** annule les essais.
 - Couleurs affichées telles que choisies : le brouillard est mélangé à la toute fin, après le compositing (touche C). Si le compositing est désactivé, le brouillard l'est aussi.
 
+## Sons
+
+Fichiers dans `public/3d_assets/sound/`, code et réglages (volumes, fondus) dans `src/sound.js`, objet `SOUND`.
+
+- **Boutons** : chaque clic joue un son de `buttons/` au hasard, jamais deux fois de suite le même. Pour en ajouter un : le déposer dans `buttons/` et l'ajouter à `SOUND.buttons.files`.
+- **Plantes** : la plante bleue joue un son de `balloons/` au hasard au début d'`enter`, accéléré ou ralenti pour durer autant que l'animation (`fitDuration`), et `balloon_release.mp3` au début d'`exit`, à vitesse normale. La plante rouge (son coupé pour l'instant, `volume: 0`) joue un souffle continu tiré de `red/blow.mp3` du début d'`enter` à la fin d'`active` (`loop` : pour les bruits de souffle ou de vent, pas pour une note). La plante orange joue `orange/growing.wav` sans coupure du début d'`enter` à la fin d'`exit` (`repeat` : les 60 premières secondes en boucle). La plante verte joue `green/effervescent-tablet.mp3` pendant `enter` et pendant `exit`, et `green/effervescent-tablet-idle.mp3` en fond discret pendant `idle` et `active`. La plante noire joue `black/tentacle.wav` pendant que les tentacules poussent autour de l'île (`event: "grow"`, `until: "grow-end"`) et un autre passage du même fichier (`from`) quand ils se retirent (`event: "retreat"`), et un des `black/rock_squeeze*.mp3` au hasard à chaque contraction, quand elle serre l'île (`event: "squeeze"`) ; ces événements sont émis par `src/squeeze.js`. L'autre appui sur deux (cailloux), `tentacle.wav` joue pendant `enter` et pendant `exit` (`onlyDuring` : le son s'arrête avec l'état). Pour une autre plante ou un autre état : ajouter une entrée à `SOUND.plants`.
+- **Vent** : `harsh-wind.wav` en boucle. La fin est fondue dans le début, donc pas besoin d'un fichier préparé pour boucler. Il monte de 30 % tant que la plante rouge est ouverte (`SOUND.wind.boost`).
+- **Pas de son avant le premier clic** : c'est une règle des navigateurs. Le vent démarre au premier clic, toucher ou touche du clavier.
+
 ## Rendu : ce que le glTF ne transporte pas
 
 Le code n'ajoute **aucun mesh ni aucune lumière** de son choix (les Area sont recréées depuis Blender, voir « Lumières »). En plus du fond et de l'environnement (section précédente), il règle en haut de `src/App.js` :
@@ -340,6 +350,14 @@ Le code n'ajoute **aucun mesh ni aucune lumière** de son choix (les Area sont r
 | Caméra | orthographique, vue de 3/4 | — |
 
 Si tu changes l'un de ces réglages dans Blender, il faut changer la constante correspondante dans `App.js`.
+
+### Performances
+
+- `src/optimize.js` allège `scene.glb` au chargement : images réduites à 1024 px, et *Transmission* (vrai verre) remplacée par une simple transparence, car elle fait redessiner toute la scène.
+- `MAX_PIXEL_RATIO` (`src/App.js`) : finesse de l'image. Le réglage le plus efficace si la page rame : 1.5 → 1.
+- Ombres recalculées une fois par image (`render()` dans `src/App.js`) : pas moins, sinon elles clignotent sur les plantes qui bougent ; taille de la carte d'ombre du Sun dans `src/lights.js`.
+- `STEPS` (`src/fog.js`) : échantillons du brouillard par pixel.
+- Seule l'image de la scène a l'anticrénelage et la profondeur (`ScenePass`, `src/compositor.js`) : les ajouter aux autres coûte des centaines de Mo en plein écran.
 
 ## Git et OneDrive
 
