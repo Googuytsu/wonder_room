@@ -309,6 +309,7 @@ Modifier la forme des rubans dans Blender ne change donc plus la page. Épaisseu
 Une fois ouverte, la plante orange souffle une **poussière** que le vent emporte (direction tirée au sort à chaque appui) et lâche des **graines**. Chaque graine vole jusqu'à un point de l'île ou un **caillou flottant**, et **une petite fleur pousse là où elle se pose** : d'abord près de la plante, puis partout. Les fleurs fanent **5 secondes après la fin de l'animation** de la plante (`exit` terminé) ; un nouvel appui avant ce délai les garde et en ajoute (`src/pollen.js`).
 
 - **Les petites fleurs sont copiées de la plante** : une tête de chaque sorte (marguerite, étoile, pompon, cinq pétales), avec sa couleur de base et sa shape key `closed_branch`. Les modifier dans `plant_orange.blend` modifie donc aussi les petites fleurs. Garde les noms des os `m_head` et `bNN_head`, et le mot « stem » dans le matériau des tiges.
+- **Les têtes sont allégées au chargement** : la moitié des triangles de la plante (`HEAD_DETAIL` dans `src/pollen.js`, 1 = aucun allègement). La plante elle-même n'est pas touchée.
 - **Les textures ne sont pas reprises**, seulement la couleur de base : les matériaux orange n'en ont pas aujourd'hui.
 - **Les fleurs suivent les autres** : celles des cailloux bougent avec eux (même attrapés par la plante noire), celles de l'île sont écrasées sous les tentacules qui serrent, puis se redressent.
 - **Réglages sans code** : propriétés personnalisées (nombres) sur l'Empty `Plant_orange`, dans `plant_orange.blend` : `pollen_max` (nombre de fleurs, les plus anciennes fanent au-delà), `pollen_rate` (graines par seconde), `pollen_burst` (graines du premier jet), `pollen_pebbles` (part qui vise les cailloux, 0 à 1), `pollen_stay` (secondes avant de faner, après la fin d'`exit`), `pollen_size` (taille des fleurs), `pollen_dust` (poussière par seconde, 0 = aucune), `pollen_wind` (force du vent), `pollen_delay` (attente après l'ouverture). Absentes : `POLLEN_DEFAULTS` en haut de `src/pollen.js`.
@@ -356,6 +357,7 @@ Si tu changes l'un de ces réglages dans Blender, il faut changer la constante c
 - `src/optimize.js` allège `scene.glb` au chargement : images réduites à 1024 px, et *Transmission* (vrai verre) remplacée par une simple transparence, car elle fait redessiner toute la scène.
 - `MAX_PIXEL_RATIO` (`src/App.js`) : finesse de l'image. Le réglage le plus efficace si la page rame : 1.5 → 1.
 - Ombres recalculées une fois par image (`render()` dans `src/App.js`) : pas moins, sinon elles clignotent sur les plantes qui bougent ; taille de la carte d'ombre du Sun dans `src/lights.js`.
+- Le pollen et les petites fleurs sont dessinés une fois, invisibles, pendant les premières images (`warmUp()` dans `src/pollen.js`) : sinon la page se fige à la première éclosion, le temps que la carte graphique prépare leurs shaders. La poussière a 20 triangles par grain, les graines et gros grains 80 (`BIG_GRAIN`).
 - `STEPS` (`src/fog.js`) : échantillons du brouillard par pixel.
 - Seule l'image de la scène a l'anticrénelage et la profondeur (`ScenePass`, `src/compositor.js`) : les ajouter aux autres coûte des centaines de Mo en plein écran.
 

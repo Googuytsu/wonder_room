@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 import { STATION_IDS, buttonName, plantName } from "./sceneContract.js";
 import { DENT_GLSL, patch } from "./squeeze.js";
@@ -33,7 +34,9 @@ const PEBBLE = /^Caillou_\d+$/;
 const HEAD = /^(m|b\d+)_head$/;
 // Part de chaque sorte de tête, de la plus détaillée (marguerite) à la plus simple (cinq pétales).
 const SHARES = [0.4, 0.2, 0.12, 0.28];
+const HEAD_DETAIL = 0.5; // part des triangles gardée sur les têtes des petites fleurs (1 = comme la plante)
 const MAX_GRAINS = 1500;
+const BIG_GRAIN = 0.04; // au-delà de ce rayon, un grain est dessiné bien rond (80 triangles au lieu de 20)
 const CELL = 0.16; // grille de visibilité, en unités de la scène
 const SPOT_GAP = 0.27; // écart entre deux fleurs
 // Place laissée aux plantes (distance à l'écran autour de leur base).
@@ -122,8 +125,8 @@ const total = (parts) => parts.reduce((sum, part) => sum + part.count, 0);
 function flowerGeometry(parts, stemColor) {
   const data = { position: [], normal: [], aClosed: [], aClosedNormal: [], color: [], aStem: [] };
   const triangles = [];
-  const STEPS = 7;
-  const SIDES = 5;
+  const STEPS = 5;
+  const SIDES = 4;
   for (let i = 0; i <= STEPS; i++) {
     for (let j = 0; j < SIDES; j++) {
       const [x, z] = [Math.cos((j / SIDES) * TAU), Math.sin((j / SIDES) * TAU)];
@@ -139,6 +142,8 @@ function flowerGeometry(parts, stemColor) {
       triangles.push(a, a + SIDES, b, b, a + SIDES, b + SIDES);
     }
   }
+
+  const stemIndices = triangles.length;
 
   const v = new THREE.Vector3();
   const d = new THREE.Vector3();
@@ -179,7 +184,28 @@ function flowerGeometry(parts, stemColor) {
     geometry.setAttribute(name, new THREE.Float32BufferAttribute(values, name === "aStem" ? 1 : 3));
   }
   geometry.setIndex(triangles);
+  // Prêt presque aussitôt, bien avant la première fleur.
+  MeshoptSimplifier.ready
+    .then(() => simplifyHead(geometry, stemIndices))
+    .catch((error) => console.warn("Pollen : têtes des petites fleurs non allégées.", error));
   return geometry;
+}
+
+// Allège la tête sans déplacer aucun sommet : seule la liste des triangles change (les indices de la
+// tige, au début, restent tels quels). La forme fermée compte autant que la forme ouverte.
+function simplifyHead(geometry, stemIndices) {
+  const { position, normal, aClosed } = geometry.attributes;
+  const all = new Uint32Array(geometry.index.array);
+  const head = all.slice(stemIndices);
+  const extra = new Float32Array(position.count * 6); // forme fermée, puis normale
+  for (let i = 0; i < position.count; i++) {
+    extra.set([aClosed.getX(i), aClosed.getY(i), aClosed.getZ(i), normal.getX(i), normal.getY(i), normal.getZ(i)], i * 6);
+  }
+  const target = Math.floor((head.length * HEAD_DETAIL) / 3) * 3;
+  const size = MeshoptSimplifier.getScale(position.array, 3) || 1;
+  const weights = [1 / size, 1 / size, 1 / size, 0.1, 0.1, 0.1];
+  const [simple] = MeshoptSimplifier.simplifyWithAttributes(head, position.array, 3, extra, 6, weights, null, target, 1);
+  geometry.setIndex([...all.subarray(0, stemIndices), ...simple]);
 }
 
 // Courbe la tige en arc de cercle, pose la tête au bout, et enfonce le tout dans les creux de l'étreinte.
@@ -260,6 +286,21 @@ class Pollen {
     this.findSurroundings(ground);
     this.createGrains();
     this.createFlowers(kinds, squeeze);
+    this.warmUp();
+  }
+
+  // Au premier affichage, la carte graphique compile les shaders des grains et des fleurs : l'image se
+  // figeait plus d'une demi-seconde à la première éclosion. On dessine donc un grain et une fleur de
+  // chaque sorte, trop petits pour être vus, pendant les premières images de la page.
+  warmUp() {
+    this.warming = 2; // images
+    this.drawn = true;
+    const speck = new THREE.Matrix4().makeScale(1e-5, 1e-5, 1e-5).setPosition(this.plant.root.getWorldPosition(new THREE.Vector3()));
+    for (const mesh of [...this.grainMeshes, ...this.flowerMeshes]) {
+      mesh.setMatrixAt(0, speck);
+      mesh.count = 1;
+      mesh.visible = true;
+    }
   }
 
   // Ce qui se voit : pour chaque case de l'écran, la hauteur (vers la caméra) du premier obstacle.
@@ -317,14 +358,25 @@ class Pollen {
 
   createGrains() {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.8, emissive: "#ff6a00", emissiveIntensity: 0.55 });
-    this.grainMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), material, MAX_GRAINS);
-    this.grainMesh.name = "Plant_orange_pollen";
-    this.grainMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.grainColors = ["#ff9a12", "#ff7a14", "#ffb428", "#ee4f10"].map((color) => new THREE.Color(color));
-    this.grainMesh.setColorAt(0, this.grainColors[0]); // crée l'attribut
-    this.grainMesh.frustumCulled = false;
-    this.grainMesh.visible = false;
-    this.app.model.add(this.grainMesh); // App le libère avec le modèle
+    // La poussière fait quelques pixels : 20 triangles suffisent, des normales de sphère la gardent ronde.
+    const small = new THREE.IcosahedronGeometry(1.1, 0);
+    small.setAttribute("normal", small.attributes.position.clone());
+    small.normalizeNormals();
+    const create = (geometry, name) => {
+      const mesh = new THREE.InstancedMesh(geometry, material, MAX_GRAINS);
+      mesh.name = name;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.setColorAt(0, this.grainColors[0]); // crée l'attribut
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.app.model.add(mesh); // App le libère avec le modèle
+      return mesh;
+    };
+    this.dustMesh = create(small, "Plant_orange_pollen");
+    this.bigMesh = create(new THREE.IcosahedronGeometry(1, 1), "Plant_orange_graines"); // graines et gros grains
+    this.grainMeshes = [this.dustMesh, this.bigMesh];
   }
 
   createFlowers(kinds, squeeze) {
@@ -358,12 +410,16 @@ class Pollen {
   }
 
   update(delta) {
+    if (this.warming > 0) {
+      this.warming--;
+      return;
+    }
     this.time += delta;
     this.followPlant();
     this.rest = this.open || this.plant.current === this.plant.actions.exit ? 0 : this.rest + delta;
     if (this.open) this.emit(delta);
     if (this.grains.length + this.seeds.length + this.flowers.length === 0) {
-      if (this.grainMesh.visible) this.draw();
+      if (this.drawn) this.draw(); // une dernière fois, pour tout effacer
       return;
     }
     this.moveGrains(delta);
@@ -664,23 +720,31 @@ class Pollen {
     });
     this.uniforms.uTime.value = this.time;
 
-    let count = 0;
-    const put = ({ position, color }, radius) => {
-      matrix.makeScale(radius, radius, radius).setPosition(position);
-      this.grainMesh.setMatrixAt(count, matrix);
-      this.grainMesh.setColorAt(count++, color);
+    for (const mesh of this.grainMeshes) mesh.count = 0;
+    const put = ({ position, color, radius }, scale) => {
+      const mesh = radius > BIG_GRAIN ? this.bigMesh : this.dustMesh;
+      matrix.makeScale(radius * scale, radius * scale, radius * scale).setPosition(position);
+      mesh.setMatrixAt(mesh.count, matrix);
+      mesh.setColorAt(mesh.count++, color);
     };
     for (const grain of this.grains) {
       const left = grain.life - grain.age;
-      put(grain, grain.radius * smooth(grain.age / 0.15) * smooth(left / 0.9));
+      put(grain, smooth(grain.age / 0.15) * smooth(left / 0.9));
     }
     for (const seed of this.seeds) {
-      if (count >= MAX_GRAINS) break;
-      put(seed, seed.radius * smooth(seed.age / 0.25) * (1 + 0.15 * Math.sin(seed.age * 9)));
+      if (this.dustMesh.count + this.bigMesh.count >= MAX_GRAINS) break;
+      put(seed, smooth(seed.age / 0.25) * (1 + 0.15 * Math.sin(seed.age * 9)));
     }
-    this.grainMesh.count = count;
-    this.grainMesh.visible = count > 0;
-    this.grainMesh.instanceMatrix.needsUpdate = true;
-    this.grainMesh.instanceColor.needsUpdate = true;
+    for (const mesh of this.grainMeshes) {
+      mesh.visible = mesh.count > 0;
+      if (!mesh.visible) continue;
+      // n'envoie à la carte graphique que les grains en vie
+      for (const attribute of [mesh.instanceMatrix, mesh.instanceColor]) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, mesh.count * attribute.itemSize);
+        attribute.needsUpdate = true;
+      }
+    }
+    this.drawn = this.grains.length + this.seeds.length + this.flowers.length > 0;
   }
 }
