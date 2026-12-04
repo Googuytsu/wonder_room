@@ -113,7 +113,9 @@ export default class App {
   }
 
   createCamera() {
-    this.camera = new THREE.OrthographicCamera(-8, 8, 8, -8, 0.1, 100);
+    // near négatif : en orthographique, ça garde visible ce qui passe derrière la position de la
+    // caméra (ex. la tête de la plante rose qui grandit vers elle) sans changer le cadrage
+    this.camera = new THREE.OrthographicCamera(-8, 8, 8, -8, -50, 100);
     this.camera.position.set(12, 13.5, 12);
     this.camera.lookAt(0, 0, 0);
   }
